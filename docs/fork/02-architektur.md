@@ -46,7 +46,7 @@ class RelayGuard:
 1. Schalter `pd_relay_guard_enabled` aus → durchlassen (`disabled`). Verhalten identisch zu Upstream. `configure` erhält dafür zusätzlich `enabled`.
 2. `stale_recalc` → durchlassen, Zustand unverändert.
 3. `peak_bypass` → durchlassen (`bypass_peak`).
-4. `|error| ≥ bypass_error_w` → durchlassen (`bypass_error`). Ein echter Lastsprung wartet nie.
+4. `|error| ≥ bypass_error_w` → Schaltbudget und Einschaltschwelle (6.3) entfallen, die Zeitsperren `min_off` und `direction_lock` gelten weiter (Fix F, 1.6.1.2). Ohne Richtungswechsel wird mit `bypass_error` durchgelassen. Bis 1.6.1.1 hob ein großer Fehler alle Sperren auf; eine taktende 2-kW-Last erzeugte so am 28.11.2026 rund 32 Wechsel in 2,7 h.
 5. `requested == 0` oder gleiches Vorzeichen wie `previous_power` → durchlassen. Das Abschalten verzögert weiterhin der Upstream-Dwell.
 6. Einschalten aus idle (`previous_power == 0`, `requested ≠ 0`):
    1. seit dem letzten Abschalten weniger als `min_off_s` vergangen → 0 (`min_off`)

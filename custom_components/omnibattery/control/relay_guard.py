@@ -22,9 +22,14 @@ Specification gaps and decisions:
   enough old switches leave the window, i.e. the oldest one when the count
   equals the budget). Shut-offs (request 0) and continuing in the same
   direction stay allowed, and the bypasses (stale, peak, error) take
-  precedence. Check order on engage: bypasses, budget, min_off,
+  precedence. Check order on engage: stale/peak bypass, budget, min_off,
   direction_lock, engage_threshold. min_off_s / direction_lock_s are never
   scaled. ``status()["throttled"]`` means "budget exhausted".
+* Error bypass (fix F, 28.11.2026): ``|error| >= bypass_error_w`` skips the
+  budget and the engage threshold, but not ``min_off`` / ``direction_lock``.
+  A large error inside a time lock is blocked like any other engage or flip;
+  only the peak bypass still overrides the time locks. Without a direction
+  change a large error passes with reason ``bypass_error`` as before.
 * ``reason`` / ``remaining_s`` of a stale pass are not stored: ``stale_recalc``
   leaves all state, including ``status()["state"]``, untouched.
 * ``engage_threshold`` has ``remaining_s`` 0 (no time-based lock).
@@ -133,14 +138,20 @@ class RelayGuard:
             return GuardDecision(requested, "pass", 0.0)
         if peak_bypass:
             return self._result(requested, "bypass_peak")
-        if self._bypass_error_w > 0 and abs(error) >= self._bypass_error_w:
-            return self._result(requested, "bypass_error")
+        large_error = (self._bypass_error_w > 0
+                       and abs(error) >= self._bypass_error_w)
         req, prev = _sign(requested), _sign(previous_power)
         if req == 0 or req == prev:
-            return self._result(requested, "pass")
+            return self._result(requested,
+                                "bypass_error" if large_error else "pass")
 
+        # FORK: fix F (28.11.2026) - a large error skips budget and engage
+        # threshold, but no longer the time locks min_off / direction_lock.
+        # A ~2 kW load cycling every 30-60 s otherwise flipped charge <->
+        # discharge each time (46 switches, 32 of them in 2.7 h).
         count = self._count(now)
-        if self._budget > 0 and count >= self._budget:
+        if (not large_error and self._budget > 0
+                and count >= self._budget):
             end = self._switches[count - self._budget] + _WINDOW_S
             return self._result(0.0, "budget", end - now, end)
         if prev == 0:  # engage from idle
@@ -157,6 +168,8 @@ class RelayGuard:
             if now < end:
                 return self._result(0.0, "direction_lock", end - now, end)
 
+        if large_error:
+            return self._result(requested, "bypass_error")
         min_w = min_charge_w if req > 0 else min_discharge_w
         if min_w > 0:
             demand = -error if req > 0 else error

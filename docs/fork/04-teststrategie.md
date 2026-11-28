@@ -22,7 +22,7 @@ Standardwerte, falls nicht anders angegeben: `min_off_s=60`, `direction_lock_s=9
 | G6 | Min-Leistung 0 konfiguriert | Einschalthysterese greift nicht |
 | G7 | Abschalten bei t=0, Einschaltwunsch bei t=30 | 0, `min_off`, `remaining_s≈30` |
 | G8 | wie G7, t=61 | durchgelassen |
-| G9 | wie G7, aber `error=−250` | durchgelassen, `bypass_error` |
+| G9 | wie G7, aber `error=−250` | 0, `min_off` (Fix F); nach Ablauf durchgelassen, `bypass_error` |
 | G10 | wie G7, `peak_bypass=True` | durchgelassen, `bypass_peak` |
 | G11 | Laden endet bei t=0, Entladewunsch bei t=70 (min_off abgelaufen) | 0, `direction_lock`, `remaining_s≈20` |
 | G12 | wie G11, t=91 | durchgelassen |

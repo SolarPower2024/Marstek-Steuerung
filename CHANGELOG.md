@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.6.1.2] - Fork
+
+### Fixed
+
+- **Relais-Schutz: große Abweichung hebt Min-Aus-Zeit und Richtungssperre nicht mehr auf** (Fix F): `|error| >= pd_guard_bypass_error` überspringt weiterhin Schaltbudget und Einschaltschwelle, wartet aber `min_off` und `direction_lock` ab. Nur der Peak-Bypass hebt die Zeitsperren noch auf. Anlass: am 28.11.2026 ließ eine im 30–60-s-Takt schaltende Last von ca. 2 kW den Akku zwischen 12:06 und 14:48 rund 32-mal zwischen Laden und Entladen wechseln, weil jede Flanke als `bypass_error` durchging. Simulation desselben Musters: 20 statt 10 Wechsel in 10 min.
+
 ## [1.6.1.1] - Fork
 
 ### Removed

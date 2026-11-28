@@ -170,7 +170,9 @@ def test_s4_alternating_surplus_limits_direction_changes(monkeypatch):
     assert len(changes) < len(ref)
 
 
-def test_s5_load_jump_bypasses_min_off_lock(monkeypatch):
+def test_s5_load_jump_waits_for_time_locks(monkeypatch):
+    # Fix F (28.11.2026): a big load jump no longer overrides min_off /
+    # direction_lock; it engages as soon as the lock has run out.
     def s(t):
         if t < 100:
             return 80.0      # charging
@@ -180,11 +182,13 @@ def test_s5_load_jump_bypasses_min_off_lock(monkeypatch):
             return 80.0      # re-engage attempt inside the lock
         return -1500.0       # big load jump
     trace = simulate(monkeypatch, s, guard_cfg=GUARD_ON, dwell_s=60,
-                     duration_s=300)
+                     duration_s=400)
     assert any(r["reason"] == "min_off" for r in trace if 200 <= r["t"] < 230)
     jump = next(r for r in trace if r["t"] == 230)
-    assert jump["power"] < 0
-    assert jump["reason"] == "bypass_error"
+    assert jump["power"] == 0
+    assert jump["reason"] in ("min_off", "direction_lock")
+    later = next(r for r in trace if r["t"] > 230 and r["power"] < 0)
+    assert later["reason"] == "bypass_error"
 
 
 def test_s6_ramp_engages_once_and_follows(monkeypatch):

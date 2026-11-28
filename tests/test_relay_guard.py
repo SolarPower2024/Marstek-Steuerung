@@ -102,11 +102,71 @@ def test_g8_min_off_expired():
     assert (d.power, d.reason) == (50, "pass")
 
 
-def test_g9_large_error_bypasses_min_off():
+def test_g9_large_error_respects_min_off():
+    # Fix F (28.11.2026): a large error no longer overrides the time locks.
     g = _guard()
     _shutoff_at_zero(g)
     d = _filt(g, 50, -250, 30)
+    assert (d.power, d.reason) == (0, "min_off")
+    assert abs(d.remaining_s - 30) < 0.01
+    # After the lock the large error engages at once, as bypass_error.
+    d = _filt(g, 50, -250, 61)
     assert (d.power, d.reason) == (50, "bypass_error")
+
+
+def test_f1_large_error_respects_direction_lock_on_direct_flip():
+    # Field 28.11.2026 13:09:23 -> 13:09:56: charge -250 W, then +1841 W draw
+    # 33 s later. Before fix F this flipped to discharge at once.
+    g = _guard()
+    g.observe(0.0, 0.0)
+    g.observe(250.0, 10.0)  # charging since t=10
+    d = _filt(g, -1500, 1841, 43, previous=250.0)
+    assert (d.power, d.reason) == (0, "direction_lock")
+    assert abs(d.remaining_s - 57) < 0.01
+
+
+def test_f2_large_error_respects_direction_lock_from_idle():
+    # Discharge ended at t=0; a 2 kW surplus 20 s later must wait for the
+    # direction lock (90 s), not only for min_off (60 s).
+    g = _guard()
+    _shutoff_at_zero(g, direction=-1500.0)
+    assert _filt(g, 300, -1950, 20).reason == "min_off"
+    d = _filt(g, 300, -1950, 70)
+    assert (d.power, d.reason) == (0, "direction_lock")
+    assert abs(d.remaining_s - 20) < 0.01
+    assert _filt(g, 300, -1950, 91).reason == "bypass_error"
+
+
+def test_f3_large_error_still_skips_engage_threshold():
+    g = _guard(engage_margin_w=5000)
+    _shutoff_at_zero(g)
+    d = _filt(g, 50, -250, 61)
+    assert (d.power, d.reason) == (50, "bypass_error")
+
+
+def test_f4_peak_bypass_still_overrides_time_locks():
+    g = _guard()
+    _shutoff_at_zero(g, direction=50.0)
+    d = _filt(g, -1500, 1900, 10, peak=True)
+    assert (d.power, d.reason) == (-1500, "bypass_peak")
+
+
+def test_f5_pulsing_load_switch_count():
+    # 2 kW load toggling every 30 s on top of a 300 W surplus for 10 min.
+    # The guard decision is fed back as the sent command each 2 s cycle.
+    g = _guard()
+    sent = 0.0
+    g.observe(sent, 0.0)
+    for t in range(0, 600, 2):
+        load_on = (t // 30) % 2 == 1
+        error = 1700.0 if load_on else -300.0
+        req = -1700.0 if load_on else 300.0
+        d = _filt(g, req, error, float(t), previous=sent)
+        sent = d.power
+        g.observe(sent, float(t))
+    # Before fix F: 20 switches (every load edge). With the time locks
+    # honoured: 10.
+    assert g.status(600.0)["switches_today"] <= 10
 
 
 def test_g10_peak_bypass():
