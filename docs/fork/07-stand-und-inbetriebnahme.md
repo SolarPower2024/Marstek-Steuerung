@@ -64,7 +64,7 @@ Für den ersten Test des Relais-Schutzes kann Peak Shaving ausgeschaltet oder de
 Relais-Schutz (3 Tage):
 1. Statuswechsel des Wechselrichters in der Historie zählen. Referenz: 242 in 3 Tagen. Ziel: unter 40.
 2. `switches_today` des Diagnosesensors mit der Historie vergleichen. Weichen sie stark ab, schaltet die Batterie unabhängig vom Befehl.
-3. Bei einem großen Lastsprung muss der Zustand kurz `bypass_error` zeigen und die Batterie sofort reagieren.
+3. Bei einem großen Lastsprung zeigt der Zustand `bypass_error` und die Batterie reagiert sofort, außer eine Zeitsperre (`min_off`, `direction_lock`) läuft noch: dann wartet sie deren Rest ab (Fix F, 1.6.1.2).
 
 Zweiter Netzsensor:
 1. „Peak-Netzquelle“ muss `physical` zeigen. Zeigt sie häufig `fallback`, meldet der Sensor zu selten (Altersgrenze 60 s). Dann einen Zähler wählen, der regelmäßig meldet.
