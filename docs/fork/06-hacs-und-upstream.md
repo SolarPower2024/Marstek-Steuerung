@@ -15,7 +15,7 @@ Einfach die Dateien von Hand überschreiben funktioniert technisch auch, ist abe
 | `hacs.json` | `"name": "Omnibattery (Fork)"`, damit er in HACS unterscheidbar ist |
 | `manifest.json` | `"version": "1.6.0.1"` (vierte Stelle = Fork-Zähler), `documentation`, `issue_tracker`, `codeowners` auf den Fork. `domain` und `name` bleiben. |
 | `.github/workflows/` | `claude-discussions.yml`, `claude-issues.yml`, `feature-request-comment.yml`, `docs.yml` im Fork löschen oder deaktivieren (brauchen Secrets von Upstream). `tests.yml`, `hacs.yml`, `hassfest.yml` behalten. |
-| GitHub-Release | Tag `v1.6.0.1` als Release veröffentlichen. HACS bietet nur Releases als Versionen an. |
+| GitHub-Release | Automatisch: Sobald auf `main` eine neue `version` in `manifest.json` liegt, legt `.github/workflows/release.yml` nach grünen Tests Tag `v<version>` und Release an; der Text ist der passende Abschnitt aus `CHANGELOG.md`. HACS bietet nur Releases als Versionen an. |
 
 Das Repository muss für HACS erreichbar sein. Öffentlich ist der sichere Weg. Lizenz von Upstream prüfen und beibehalten (`LICENSE` liegt im Repo).
 
