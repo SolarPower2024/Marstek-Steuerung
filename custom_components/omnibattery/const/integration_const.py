@@ -502,6 +502,14 @@ CONF_CAPACITY_PROTECTION_SOC_HYSTERESIS = "capacity_protection_soc_hysteresis"
 DEFAULT_CAPACITY_PROTECTION_SOC_HYSTERESIS = 2
 
 
+# FORK: full-charge obligation. When the battery has not been full for longer
+# than the interval, discharge is limited to peak shaving until it is full.
+CONF_FULL_CHARGE_DUE_ENABLED = "full_charge_due_enabled"
+DEFAULT_FULL_CHARGE_DUE_ENABLED = False
+CONF_FULL_CHARGE_DUE_INTERVAL_DAYS = "full_charge_due_interval_days"
+DEFAULT_FULL_CHARGE_DUE_INTERVAL_DAYS = 7
+
+
 def capacity_protection_soc_hysteresis(data) -> float:
     """FORK: configured SOC release hysteresis in % (missing -> default)."""
     value = data.get(CONF_CAPACITY_PROTECTION_SOC_HYSTERESIS)
@@ -1018,6 +1026,18 @@ CONFIG_NUMBER_DEFINITIONS = [
         "unit": "%",
         "default": DEFAULT_CAPACITY_PROTECTION_SOC,
         "icon": "mdi:battery-alert-variant-outline",
+        "condition": CONF_CAPACITY_PROTECTION_ENABLED,
+    },
+    {
+        # FORK: full-charge obligation interval (days without a full charge)
+        "key": CONF_FULL_CHARGE_DUE_INTERVAL_DAYS,
+        "name": "Full Charge Obligation Interval",
+        "min": 1,
+        "max": 60,
+        "step": 1,
+        "unit": "d",
+        "default": DEFAULT_FULL_CHARGE_DUE_INTERVAL_DAYS,
+        "icon": "mdi:battery-clock-outline",
         "condition": CONF_CAPACITY_PROTECTION_ENABLED,
     },
     {

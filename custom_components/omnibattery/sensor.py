@@ -28,6 +28,7 @@ from .const import (
     DEFAULT_SLOT_MODE,
     DEFAULT_SLOT_ALLOW_CHARGE,
     DEFAULT_SLOT_ALLOW_DISCHARGE,
+    CONF_CAPACITY_PROTECTION_ENABLED,
 )
 from .infra.coordinator import MarstekVenusDataUpdateCoordinator
 from .drivers.base import has_connected_mppt_pv
@@ -37,7 +38,11 @@ from .energy import (
 )
 from .tracking.home_load import read_total_solar_power_kw
 from .sensors.aggregate_sensors import AGGREGATE_SENSOR_DEFINITIONS, SYSTEM_BATTERY_CELL_POWER_DEFINITION, MarstekVenusAggregateSensor, SystemAlarmSensor, PdControlQualitySensor
-from .sensors.aggregate_sensors import RelayGuardSensor, PeakGridSourceSensor  # FORK: diagnostic sensors
+from .sensors.aggregate_sensors import (  # FORK: diagnostic sensors
+    FullChargeDueSensor,
+    PeakGridSourceSensor,
+    RelayGuardSensor,
+)
 from .sensors.calculated_sensors import (
     MarstekVenusEfficiencySensor,
     MarstekVenusStoredEnergySensor,
@@ -183,6 +188,9 @@ async def async_setup_entry(
         # FORK: relay guard + peak grid source diagnostics
         entities.append(RelayGuardSensor(controller))
         entities.append(PeakGridSourceSensor(controller))
+        # FORK: full-charge obligation (works through capacity protection)
+        if CONF_CAPACITY_PROTECTION_ENABLED in entry.data:
+            entities.append(FullChargeDueSensor(controller))
 
     has_solar_telemetry = any(
         bool(

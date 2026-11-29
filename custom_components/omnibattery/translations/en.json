@@ -936,6 +936,9 @@
       },
       "time_slot": {
         "name": "Time Slot {slot_number}"
+      },
+      "full_charge_due_enabled": {
+        "name": "Full charge obligation"
       }
     },
     "sensor": {
@@ -1275,6 +1278,15 @@
       },
       "delta_avg_4w": {
         "name": "Balance - Delta Average (4 readings)"
+      },
+      "system_full_charge_due": {
+        "name": "Full charge obligation",
+        "state": {
+          "disabled": "Disabled",
+          "normal": "Normal",
+          "due": "Full charge due",
+          "due_inactive": "Due (peak shaving off)"
+        }
       }
     },
     "binary_sensor": {
@@ -1462,6 +1474,9 @@
       },
       "min_soc": {
         "name": "Minimum SOC"
+      },
+      "full_charge_due_interval_days": {
+        "name": "Full charge obligation interval"
       }
     },
     "button": {

@@ -348,6 +348,54 @@ class PeakGridSourceSensor(SensorEntity):
         return dict(_SYSTEM_DEVICE_INFO)
 
 
+class FullChargeDueSensor(SensorEntity):
+    """FORK: full-charge obligation state (docs/fork/09-vollladungs-pflicht.md)."""
+
+    _STATES = ["disabled", "normal", "due", "due_inactive"]
+    _ATTRS = (
+        "last_full",
+        "days_since_full",
+        "interval_days",
+        "due_at",
+        "due_since",
+    )
+
+    def __init__(self, controller) -> None:
+        self._controller = controller
+        self._attr_has_entity_name = True
+        self._attr_unique_id = "marstek_venus_system_full_charge_due"
+        self.entity_id = system_entity_id("sensor", "full_charge_due")
+        self._attr_translation_key = "system_full_charge_due"
+        self._attr_device_class = SensorDeviceClass.ENUM
+        self._attr_options = list(self._STATES)
+        self._attr_entity_category = EntityCategory.DIAGNOSTIC
+        self._attr_icon = "mdi:battery-lock"
+        self._attr_should_poll = True
+
+    def _status(self) -> dict:
+        manager = getattr(self._controller, "_full_charge_due_mgr", None)
+        if manager is None:
+            return {}
+        try:
+            return manager.status() or {}
+        except Exception:  # noqa: BLE001 - diagnostics must never raise
+            return {}
+
+    @property
+    def native_value(self):
+        state = self._status().get("state")
+        return state if state in self._STATES else None
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        status = self._status()
+        return {key: status.get(key) for key in self._ATTRS}
+
+    @property
+    def device_info(self):
+        return dict(_SYSTEM_DEVICE_INFO)
+
+
 _DAILY_AGGREGATE_SOURCE_KEYS = {
     "system_daily_charging_energy": "total_daily_charging_energy",
     "system_daily_discharging_energy": "total_daily_discharging_energy",
