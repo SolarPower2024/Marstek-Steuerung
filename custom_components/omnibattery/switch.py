@@ -27,6 +27,8 @@ from .const import (
     DEFAULT_PD_RELAY_GUARD_ENABLED,
     CONF_PANEL_MINIMAL_OVERVIEW,
     DEFAULT_PANEL_MINIMAL_OVERVIEW,
+    CONF_FULL_CHARGE_DUE_ENABLED,
+    DEFAULT_FULL_CHARGE_DUE_ENABLED,
     CONF_OFFGRID_POWER_SENSOR,
     CONF_OFFGRID_MODE_ENABLED,
     CONF_PRIMARY_FEEDFORWARD_ENABLED,
@@ -90,6 +92,8 @@ async def async_setup_entry(
     if controller and CONF_CAPACITY_PROTECTION_ENABLED in entry.data:
         entities.append(CapacityProtectionSwitch(hass, entry, controller))
         entities.append(CapacityProtectionExcludedDevicesSwitch(hass, entry, controller))
+        # FORK: full-charge obligation works through capacity protection.
+        entities.append(FullChargeDueSwitch(hass, entry, controller))
 
     # Add temperature charge limit switch (system-level, when configured)
     if controller and CONF_ENABLE_TEMP_CHARGE_LIMIT in entry.data:
@@ -1460,6 +1464,19 @@ class PanelMinimalOverviewSwitch(_ForkConfigFlagSwitch):
         from . import _async_register_frontend_panel  # lazy: avoids a circular import
 
         await _async_register_frontend_panel(self.hass, self.entry)
+
+
+class FullChargeDueSwitch(_ForkConfigFlagSwitch):
+    """FORK: full-charge obligation (docs/fork/09-vollladungs-pflicht.md).
+
+    When on and the battery has not been full for longer than the interval,
+    discharge is limited to peak shaving until it is full again.
+    """
+
+    _conf_key = CONF_FULL_CHARGE_DUE_ENABLED
+    _default = DEFAULT_FULL_CHARGE_DUE_ENABLED
+    _icon = "mdi:battery-lock"
+    _label = "Full charge obligation"
 
 
 class OffgridModeSwitch(SwitchEntity):

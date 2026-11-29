@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.6.1.3] - Fork
+
+### Added
+
+- **Vollladungs-Pflicht** (Schalter `full_charge_due_enabled`, Standard aus): War die Batterie länger als das Intervall (`full_charge_due_interval_days`, Standard 7 Tage) nicht voll, darf sie nur noch für Peak Shaving entladen, bis sie wieder voll ist. Laden aus PV-Überschuss bleibt erlaubt, es gibt keine Netzladung. Umgesetzt über die wirksame SOC-Schwelle des Kapazitätsschutzes, die intern auf 100 % steigt; die eingestellte Schwelle bleibt unverändert, ein externes Schreiben der Schwellen-Entität hebt die Sperre nicht auf. Als voll zählt SOC 100 % oder eine bestätigte BMS-Abschaltung. Der Zeitpunkt der letzten Vollladung wird gespeichert und übersteht Neustarts. Neuer Diagnosesensor „Vollladungs-Pflicht“. Wirkt nur bei eingeschaltetem Peak Shaving.
+
 ## [1.6.1.2] - Fork
 
 ### Fixed

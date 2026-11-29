@@ -40,6 +40,9 @@ Die Fork-Commits ließen sich ohne inhaltlichen Konflikt auf den 2.0.0-Zweig üb
 | Zahl | Entladehysterese Kapazitätsschutz | `capacity_protection_soc_hysteresis` |
 | Sensor (Diagnose) | Relais-Schutz | Zustand = Grund, Attribute Restzeit und Schaltzähler |
 | Sensor (Diagnose) | Peak-Netzquelle | `physical` / `fallback` / `none` |
+| Schalter | Vollladungs-Pflicht | `full_charge_due_enabled` (ab 1.6.1.3, siehe [09](09-vollladungs-pflicht.md)) |
+| Zahl | Intervall Vollladungs-Pflicht | `full_charge_due_interval_days` |
+| Sensor (Diagnose) | Vollladungs-Pflicht | `disabled` / `normal` / `due` / `due_inactive` |
 | Options-Flow, Schritt Sensoren | realer Netzsensor, Vorzeichen umkehren, Entität für Peak-Limit | `physical_grid_sensor`, `physical_grid_inverted`, `capacity_protection_limit_entity` |
 
 ## 7.4 Empfohlene Einstellungen für den Start

@@ -948,6 +948,9 @@
       },
       "weekly_full_charge_enabled": {
         "name": "Wöchentliche Vollladung"
+      },
+      "full_charge_due_enabled": {
+        "name": "Vollladungs-Pflicht"
       }
     },
     "sensor": {
@@ -1287,6 +1290,15 @@
       },
       "delta_avg_4w": {
         "name": "Balance - Delta-Durchschnitt (4 Messungen)"
+      },
+      "system_full_charge_due": {
+        "name": "Vollladungs-Pflicht",
+        "state": {
+          "disabled": "Aus",
+          "normal": "Normal",
+          "due": "Vollladung fällig",
+          "due_inactive": "Fällig (Spitzenlastkappung aus)"
+        }
       }
     },
     "binary_sensor": {
@@ -1474,6 +1486,9 @@
       },
       "min_soc": {
         "name": "Minimaler SOC"
+      },
+      "full_charge_due_interval_days": {
+        "name": "Intervall Vollladungs-Pflicht"
       }
     },
     "button": {

@@ -157,6 +157,8 @@ from .infra.device_lookup import get_entry_device
 from .tracking.non_responsive_tracker import NonResponsiveTracker
 from .control.pack_soc import control_vmax, soc_vs_ceiling
 from .control.weekly_full_charge import WeeklyFullChargeManager
+# FORK: full-charge obligation (docs/fork/09-vollladungs-pflicht.md)
+from .control.full_charge_due import FullChargeDueManager
 from .control.max_soc_charge import MaxSocChargeManager
 from .control.temperature_limit import TemperatureChargeLimitManager
 from .control.phase_power_limit import PhasePowerLimiter
@@ -826,6 +828,8 @@ class ChargeDischargeController:
         # FORK: release hysteresis on top of the SOC threshold (L, 23.11.2026)
         self.capacity_protection_soc_hysteresis = _fork_const.capacity_protection_soc_hysteresis(config_entry.data)
         self._capacity_protection_soc_latched = False
+        # FORK: full-charge obligation (docs/fork/09-vollladungs-pflicht.md)
+        self._read_full_charge_due_config(config_entry.data)
         self.capacity_protection_limit = config_entry.data.get(CONF_CAPACITY_PROTECTION_LIMIT, DEFAULT_CAPACITY_PROTECTION_LIMIT)
         self._capacity_protection_active = False  # True while either peak-shaving mode intervenes
         self._excluded_included_adjustment = 0.0  # Tracks excluded device adjustment for included_in_consumption devices
@@ -863,6 +867,8 @@ class ChargeDischargeController:
 
         # Weekly full charge management (owns its own Store internally)
         self._weekly_charge_mgr = WeeklyFullChargeManager(hass, config_entry, self)
+        # FORK: full-charge obligation (docs/fork/09-vollladungs-pflicht.md)
+        self._full_charge_due_mgr = FullChargeDueManager(hass, config_entry, self)
         # Backward-compat alias to the manager's underlying Store
         self._store = self._weekly_charge_mgr.store
 
@@ -1615,6 +1621,7 @@ class ChargeDischargeController:
         )
         self.capacity_protection_soc_threshold = self.config_entry.data.get(CONF_CAPACITY_PROTECTION_SOC_THRESHOLD, DEFAULT_CAPACITY_PROTECTION_SOC)
         self.capacity_protection_soc_hysteresis = _fork_const.capacity_protection_soc_hysteresis(self.config_entry.data)  # FORK
+        self._read_full_charge_due_config(self.config_entry.data)  # FORK
         self.capacity_protection_limit = self.config_entry.data.get(CONF_CAPACITY_PROTECTION_LIMIT, DEFAULT_CAPACITY_PROTECTION_LIMIT)
 
         _LOGGER.info(
@@ -3046,6 +3053,7 @@ class ChargeDischargeController:
         self._capacity_protection_status["excluded_peak_excess"] = 0
 
         soc_protected = ChargeDischargeController._capacity_protection_soc_below(self, avg_soc)
+        effective_threshold = ChargeDischargeController._capacity_protection_effective_soc_threshold(self)  # FORK
         self._capacity_protection_soc_latched = soc_protected  # FORK: SOC hysteresis
         if soc_protected:
             # Estimate house consumption: grid reading minus what the battery is currently doing
@@ -3069,7 +3077,7 @@ class ChargeDischargeController:
                 _LOGGER.info(
                     "Capacity Protection ACTIVE: SOC=%.1f%%, threshold=%d%%, house_load=%.0fW > limit=%dW -> target=%dW",
                     avg_soc,
-                    self.capacity_protection_soc_threshold,
+                    effective_threshold,
                     estimated_house_load,
                     limit,
                     active_target,
@@ -3105,7 +3113,7 @@ class ChargeDischargeController:
                 _LOGGER.info(
                     "Capacity Protection ACTIVE: SOC=%.1f%%, threshold=%d%%, house_load=%.0fW <= limit=%dW -> idle (target=%.0fW)",
                     avg_soc,
-                    self.capacity_protection_soc_threshold,
+                    effective_threshold,
                     estimated_house_load,
                     limit,
                     active_target,
@@ -3187,10 +3195,15 @@ class ChargeDischargeController:
                 })
 
         # Always keep thresholds up to date
-        self._capacity_protection_status["soc_threshold"] = self.capacity_protection_soc_threshold
+        effective_threshold = ChargeDischargeController._capacity_protection_effective_soc_threshold(self)  # FORK
+        self._capacity_protection_status["soc_threshold"] = effective_threshold
+        # FORK: full-charge obligation raises the effective threshold to 100 %
+        self._capacity_protection_status["full_charge_due"] = (
+            effective_threshold != self.capacity_protection_soc_threshold
+        )
         # FORK: SOC at which a running protection ends (threshold + hysteresis)
         self._capacity_protection_status["soc_release"] = (
-            self.capacity_protection_soc_threshold
+            effective_threshold
             + (getattr(self, "capacity_protection_soc_hysteresis", 0) or 0)
         )
         self._capacity_protection_status["peak_limit"] = limit
@@ -3258,6 +3271,36 @@ class ChargeDischargeController:
             return 0
         return new_power
 
+    def _read_full_charge_due_config(self, data) -> None:
+        """FORK: read the full-charge obligation switch and interval."""
+        c = _fork_const
+        self.full_charge_due_enabled = bool(
+            data.get(c.CONF_FULL_CHARGE_DUE_ENABLED, c.DEFAULT_FULL_CHARGE_DUE_ENABLED)
+        )
+        value = data.get(c.CONF_FULL_CHARGE_DUE_INTERVAL_DAYS)
+        self.full_charge_due_interval_days = (
+            c.DEFAULT_FULL_CHARGE_DUE_INTERVAL_DAYS if value is None else value
+        )
+
+    def _full_charge_due(self) -> bool:
+        """FORK: True while the full-charge obligation limits discharge."""
+        manager = getattr(self, "_full_charge_due_mgr", None)
+        return bool(manager is not None and manager.is_due())
+
+    def _capacity_protection_effective_soc_threshold(self) -> float:
+        """FORK: SOC threshold capacity protection uses this cycle.
+
+        While a full charge is due the threshold is raised to 100 % internally
+        ("peaks only"), so discharge serves peak shaving only. The configured
+        value is left as it is: an external writer of the number entity cannot
+        lift the block.
+        """
+        configured = self.capacity_protection_soc_threshold
+        manager = getattr(self, "_full_charge_due_mgr", None)
+        if manager is None:
+            return configured
+        return manager.effective_soc_threshold(configured)
+
     def _capacity_protection_soc_below(self, avg_soc: float) -> bool:
         """FORK: SOC test of capacity protection with a release hysteresis.
 
@@ -3266,7 +3309,7 @@ class ChargeDischargeController:
         the threshold alternated discharge (at 40 %) and stop (at 39 %),
         6x in 3 h on 21.11.2026.
         """
-        threshold = self.capacity_protection_soc_threshold
+        threshold = ChargeDischargeController._capacity_protection_effective_soc_threshold(self)
         if avg_soc < threshold:
             return True
         # A threshold no SOC can rise above is a "peaks only" switch (#843): it
@@ -4693,7 +4736,7 @@ class ChargeDischargeController:
         # Entry-owned persistence tasks above are deliberately cancelled so an
         # old runtime cannot write after unload. Flush their managers directly
         # now, while this generation still owns the final coherent state.
-        for manager in (self._weekly_charge_mgr,):
+        for manager in (self._weekly_charge_mgr, getattr(self, "_full_charge_due_mgr", None)):
             flush = getattr(manager, "async_flush_state", None)
             if callable(flush):
                 await flush()
@@ -5998,6 +6041,11 @@ class ChargeDischargeController:
         # Handle register writes and completion detection before PD control.
         # This ensures weekly charge works regardless of active control mode
         await self._weekly_charge_mgr.handle_registers()
+        # FORK: full-charge obligation - after the BMS-cutoff tick above, so a
+        # confirmed cutoff counts as full in the same cycle.
+        full_charge_due_mgr = getattr(self, "_full_charge_due_mgr", None)
+        if full_charge_due_mgr is not None:
+            full_charge_due_mgr.update()
 
         # Refresh all operation blockers before mode dispatch and PD early returns.
         # This makes charge/discharge permission a shared registry instead of a
@@ -7814,6 +7862,8 @@ async def _async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, opened: li
 
     # Restore weekly charge completion state from previous session
     await controller._weekly_charge_mgr.load_state()
+    # FORK: full-charge obligation - restore the last full-charge time
+    await controller._full_charge_due_mgr.load_state()
 
     # Set up the control safety timer and store unsub callbacks for manual cancellation during unload.
     # Each unsub is registered twice: stored in hass.data so async_unload_entry can cancel

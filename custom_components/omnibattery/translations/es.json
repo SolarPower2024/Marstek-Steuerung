@@ -948,6 +948,9 @@
       },
       "time_slot": {
         "name": "Franja Horaria {slot_number}"
+      },
+      "full_charge_due_enabled": {
+        "name": "Carga completa obligatoria"
       }
     },
     "sensor": {
@@ -1287,6 +1290,15 @@
       },
       "delta_avg_4w": {
         "name": "Balance - Delta Promedio (4 lecturas)"
+      },
+      "system_full_charge_due": {
+        "name": "Carga completa obligatoria",
+        "state": {
+          "disabled": "Desactivada",
+          "normal": "Normal",
+          "due": "Carga completa pendiente",
+          "due_inactive": "Pendiente (recorte de picos desactivado)"
+        }
       }
     },
     "binary_sensor": {
@@ -1474,6 +1486,9 @@
       },
       "min_soc": {
         "name": "SOC Mínimo"
+      },
+      "full_charge_due_interval_days": {
+        "name": "Intervalo de carga completa obligatoria"
       }
     },
     "button": {
