@@ -1,0 +1,86 @@
+# Publishes a GitHub release (and its tag) automatically when a new version
+# reaches main. The version is read from manifest.json; the release notes are
+# the matching "## [x.y.z.n]" section of CHANGELOG.md. Nothing happens when a
+# release for that version already exists, so ordinary pushes to main without
+# a version bump are no-ops. HACS installs from these releases.
+#
+# To release: bump "version" in manifest.json, add the CHANGELOG section,
+# merge to main.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Detect version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      exists: ${{ steps.v.outputs.exists }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read manifest version and check for an existing release
+        id: v
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(python3 -c "import json; print(json.load(open('custom_components/omnibattery/manifest.json'))['version'])")
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "exists=true" >>"$GITHUB_OUTPUT"
+            echo "Release v$version already exists, nothing to do." >>"$GITHUB_STEP_SUMMARY"
+          else
+            echo "exists=false" >>"$GITHUB_OUTPUT"
+          fi
+
+  # a release is only published from a state that passes all tests
+  tests:
+    name: Tests
+    needs: version
+    if: needs.version.outputs.exists == 'false'
+    uses: ./.github/workflows/tests.yml
+
+  release:
+    name: Publish release
+    needs: [version, tests]
+    if: needs.version.outputs.exists == 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          version = os.environ["VERSION"]
+          text = open("CHANGELOG.md", encoding="utf-8").read()
+          match = re.search(
+              r"^## \[" + re.escape(version) + r"\][^\n]*\n(.*?)(?=^## \[|\Z)",
+              text, re.S | re.M,
+          )
+          if not match or not match.group(1).strip():
+              raise SystemExit(f"CHANGELOG.md has no section for {version}")
+          open("release-notes.md", "w", encoding="utf-8").write(match.group(1).strip() + "\n")
+          PY
+      - name: Create tag and release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          gh release create "v$VERSION" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "v$VERSION" \
+            --notes-file release-notes.md
+          echo "Published v$VERSION" >>"$GITHUB_STEP_SUMMARY"
