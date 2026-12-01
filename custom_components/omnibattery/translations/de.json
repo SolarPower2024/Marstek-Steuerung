@@ -491,7 +491,8 @@
           "weekly_full_charge": "Wöchentliche Vollladung",
           "temp_charge_limit": "Temperaturbasierte Ladebegrenzung",
           "capacity_protection": "Kapazitätsschutz",
-          "pd_advanced": "PD-Regler (erweitert)"
+          "pd_advanced": "PD-Regler (erweitert)",
+          "eeg_grid_target": "EEG-Netzvorgabe"
         }
       },
       "sensors": {
@@ -814,6 +815,44 @@
           "system_max_charge_power": "Optionales Limit fuer die kombinierte Ladeleistung aller aktiven Batterien. 0 = deaktiviert; Limits pro Batterie gelten weiterhin.",
           "system_max_discharge_power": "Optionales Limit fuer die kombinierte Entladeleistung aller aktiven Batterien. 0 = deaktiviert; Limits pro Batterie gelten weiterhin."
         }
+      },
+      "eeg_grid_target": {
+        "title": "EEG-Netzvorgabe",
+        "description": "Virtueller Netzzähler für Energiegemeinschaften. Der Sensor heißt „EEG-Netzvorgabe“.",
+        "data": {
+          "egt_enabled": "EEG-Netzvorgabe aktivieren",
+          "egt_supplier_import_sensor": "Netzbezug Lieferant (W)",
+          "egt_community_import_sensor": "Netzbezug Energiegemeinschaft (W)",
+          "egt_export_sensor": "Eigene Einspeisung (W, optional)",
+          "egt_feed_in_sensor": "Überschuss Energiegemeinschaft (W)",
+          "egt_pv_power_sensor": "Eigene PV-Leistung (W)",
+          "egt_pv_remaining_sensor": "PV-Restprognose heute (kWh)",
+          "egt_soc_sensor": "Batterie-SOC (%)",
+          "egt_soc_max_entity": "Lade-SOC-Grenzwert (%)",
+          "egt_soc_min_entity": "Entlade-SOC-Grenzwert (%)",
+          "egt_phase_sensor": "Leistung der Speicherphase (W)",
+          "egt_battery_ac_sensor": "Batterie-AC-Leistung (W)",
+          "egt_ev_power_sensor": "Wallbox-Leistung (W, optional)",
+          "egt_phase_limit_w": "Phasenlimit (W)",
+          "egt_capacity_kwh": "Batteriekapazität (kWh)",
+          "egt_pv_remaining_factor": "Faktor PV-Restprognose",
+          "egt_pv_remaining_safety": "Sicherheitsfaktor PV-Restprognose",
+          "egt_pv_threshold_w": "PV-Schwelle (W)",
+          "egt_ev_threshold_w": "Wallbox-Schwelle (W)",
+          "egt_ac_max_age_s": "Max. Alter AC-Wert (s)",
+          "egt_forecast_hysteresis_kwh": "Prognose-Hysterese (kWh)",
+          "egt_pv_only_hold_min": "Mindesthaltezeit PV-Zweig (min)"
+        },
+        "data_description": {
+          "egt_enabled": "Berechnet einen virtuellen Netzzähler als Sensor. Steuert erst, wenn er oben unter Sensoren als Regelsensor gewählt ist.",
+          "egt_supplier_import_sensor": "Momentaner Bezug vom Energielieferanten.",
+          "egt_community_import_sensor": "Momentaner Bezug aus der Energiegemeinschaft.",
+          "egt_export_sensor": "Fehlt er, wird 0 angenommen.",
+          "egt_feed_in_sensor": "Verfügbarer Überschuss, negativ oder 0.",
+          "egt_phase_sensor": "Fehlt der Wert, wird Laden gesperrt.",
+          "egt_battery_ac_sensor": "Negativ beim Laden, positiv beim Entladen.",
+          "egt_ev_power_sensor": "Lädt das Auto, gilt der PV-Prognose-Zweig nicht."
+        }
       }
     },
     "error": {
@@ -840,7 +879,8 @@
       "manual_requires_single_direction": "Der manuelle Modus erzwingt eine einzige Richtung: aktiviere entweder Laden erlauben oder Entladen erlauben, nicht beides.",
       "host_or_serial_required": "Gib entweder eine IP-Adresse (TCP) oder einen seriellen Port-Pfad (Modbus RTU) ein.",
       "missing_power_sensor": "Wähle einen Geräte-Leistungssensor oder aktiviere EV-Ladestation ohne Telemetrie und wähle einen Aktivitätssensor.",
-      "missing_activity_sensor": "Wähle für die dynamische Leistungsregelung oder eine EV-Ladestation ohne Telemetrie einen Sensor Gerät aktiv / EV-Ladestatus."
+      "missing_activity_sensor": "Wähle für die dynamische Leistungsregelung oder eine EV-Ladestation ohne Telemetrie einen Sensor Gerät aktiv / EV-Ladestatus.",
+      "egt_sources_missing": "Für die EEG-Netzvorgabe fehlen Pflichtquellen."
     }
   },
   "selector": {
@@ -951,6 +991,12 @@
       },
       "full_charge_due_enabled": {
         "name": "Vollladungs-Pflicht"
+      },
+      "egt_phase_limit_enabled": {
+        "name": "EEG-Netzvorgabe Phasenlimit"
+      },
+      "egt_pv_forecast_enabled": {
+        "name": "EEG-Netzvorgabe PV-Prognose"
       }
     },
     "sensor": {
@@ -1299,6 +1345,9 @@
           "due": "Vollladung fällig",
           "due_inactive": "Fällig (Spitzenlastkappung aus)"
         }
+      },
+      "system_eeg_grid_target": {
+        "name": "EEG-Netzvorgabe"
       }
     },
     "binary_sensor": {

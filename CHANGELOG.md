@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.6.1.4] - Fork
+
+### Added
+
+- **EEG-Netzvorgabe** (Options-Schritt „EEG-Netzvorgabe“, Standard aus): virtueller Netzzähler für Bezug aus einer Energiegemeinschaft. Berechnet aus Netzbezug Lieferant/EEG, eigener Einspeisung, EEG-Überschuss, PV-Leistung und -Restprognose, SOC-Grenzen, Phasenlast und Batterie-AC-Leistung den Wert, auf den der PD-Regler regeln soll: EEG-Überschuss laden (gedeckelt durch das Phasenlimit), eigenen Export immer laden, nur entladen, wenn der Überschuss den Hausverbrauch nicht deckt. Reicht die eigene PV heute für den Speicher, wird der EEG-Überschuss nur neutralisiert (mit Hysterese und Mindesthaltezeit; eine ladende Wallbox hebt das sofort auf). Neuer Sensor „EEG-Netzvorgabe“ und Schalter „Phasenlimit“ / „PV-Prognose“. Steuert erst, wenn der Sensor als Regelsensor gewählt ist. Doku: docs/fork/10-eeg-netzvorgabe.md.
+
 ## [1.6.1.3] - Fork
 
 ### Added

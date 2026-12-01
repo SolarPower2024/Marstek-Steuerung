@@ -12,6 +12,7 @@ Alle Zeilenangaben beziehen sich auf v1.6.0. Bei der Umsetzung immer über den F
 | [05-arbeitspakete.md](05-arbeitspakete.md) | Arbeitspakete, Modellzuteilung, Reihenfolge, Token-Regeln |
 | [06-hacs-und-upstream.md](06-hacs-und-upstream.md) | Ersatz der bestehenden Installation über HACS, Rollback, Upstream-Strategie |
 | [09-vollladungs-pflicht.md](09-vollladungs-pflicht.md) | Entladen nur noch für Peak Shaving, bis die Batterie nach zu langer Zeit wieder voll ist |
+| [10-eeg-netzvorgabe.md](10-eeg-netzvorgabe.md) | Virtueller Netzzähler für Energiegemeinschaften als Regelsensor |
 
 ## Die wichtigsten Entscheidungen
 

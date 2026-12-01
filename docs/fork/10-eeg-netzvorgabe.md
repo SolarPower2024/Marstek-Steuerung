@@ -1,0 +1,82 @@
+# 10 – EEG-Netzvorgabe (virtueller Netzzähler)
+
+## Zweck
+
+Bei Bezug aus einer Energiegemeinschaft (EEG) zeigt der reale Netzzähler nicht,
+ob gerade EEG-Überschuss zum Laden bereitsteht. Der PD-Regler regelt seinen
+Regelsensor auf 0. Die EEG-Netzvorgabe berechnet den Wert, den dieser Sensor
+zeigen muss, damit der Speicher
+
+- den EEG-Überschuss im Rahmen der Deckel lädt,
+- den eigenen PV-Export immer lädt,
+- nur entlädt, wenn der Überschuss den Hausverbrauch nicht deckt.
+
+Peak Shaving bleibt Aufgabe des Kapazitätsschutzes (realer Netzsensor).
+
+## Formel
+
+```
+real       = Bezug Lieferant − eigene Einspeisung + Bezug EEG
+last       = real + Batterie-AC        (nur mit frischem AC-Wert)
+überschuss = max(0, −EEG-Überschuss)
+erlaubt    = min(aktive Deckel)        (Deckel sind Ladeleistungen)
+ziel       = min(überschuss, last + erlaubt)
+Vorgabe    = round(real − ziel)
+```
+
+Deckel:
+
+| Deckel | Wert | aktiv |
+|---|---|---|
+| Phase | Phasenlimit − Last der Speicherphase ohne Speicher; Phase nicht lesbar → 0 | Schalter „Phasenlimit“ |
+| EEG | `max(0, −last)` (nur eigener Export) | nur wenn `pv_only` |
+
+`pv_only`: Die eigene PV-Restprognose (× Faktor × Sicherheitsfaktor) deckt den
+Energiebedarf bis zum Lade-SOC-Grenzwert und die freie PV liegt über der
+PV-Schwelle. Zwei Bremsen gegen Pendeln: Schmitt-Trigger (Band in kWh um den
+Bedarf) und Mindesthaltezeit. Eine ladende Wallbox (über der Schwelle) schaltet
+den Zweig sofort ab, auch während der Haltezeit.
+
+Ohne aktiven Deckel gilt `erlaubt = max(0, überschuss − last)`.
+
+## Umsetzung
+
+| Teil | Datei |
+|---|---|
+| Rechenkern (rein, ohne HA) | `control/eeg_grid_target.py` |
+| Laufzeit: Entitäten lesen, Bremsen-Zustand, Neuberechnung bei jeder Quelländerung + 60-s-Takt | `control/eeg_grid_target_source.py` |
+| Sensor `sensor.omnibattery_system_eeg_grid_target` | `sensors/aggregate_sensors.py` (`EegGridTargetSensor`) |
+| Schalter Phasenlimit / PV-Prognose (ohne Reload) | `switch.py` |
+| Options-Schritt „EEG-Netzvorgabe“ | `config_flow.py` |
+| Hook | `__init__.py` (`# FORK: EEG grid target`) |
+
+Fehlt eine Pflichtquelle, ist der Sensor `unavailable`; der Regler behandelt
+das wie einen ausgefallenen Regelsensor. Eigene Einspeisung und Wallbox sind
+optional (fehlend = 0). Fehlt Phase oder AC-Wert, greifen sichere Zweige
+(Laden gesperrt bzw. ohne Speicher-Kompensation).
+
+Große Diagnose-Attribute werden nicht im Recorder gespeichert.
+
+## Konfiguration
+
+Optionen → „EEG-Netzvorgabe“: Aktivieren, Quellen, Parameter (Standard in
+Klammern): Phasenlimit (4600 W), Kapazität (5,12 kWh), Faktor PV-Rest (0,7),
+Sicherheitsfaktor (0,9), PV-Schwelle (200 W), Wallbox-Schwelle (100 W),
+max. Alter AC-Wert (90 s), Prognose-Hysterese (0,3 kWh), Haltezeit (20 min).
+
+Der Sensor steuert erst, wenn er unter Optionen → Sensoren als Regelsensor
+gewählt ist.
+
+## Inbetriebnahme ohne doppelte Vorgabe
+
+1. Funktion aktivieren, Regelsensor unverändert lassen (Schattenbetrieb).
+2. Den neuen Sensor einige Tage mit der bisherigen Vorgabe vergleichen.
+3. Regelsensor auf `sensor.omnibattery_system_eeg_grid_target` umstellen.
+4. Bisherige externe Berechnung abschalten.
+
+## Grenzen
+
+- Nach Neustart/Reload entscheidet die Lage ohne Vorzustand (Hysterese und
+  Haltezeit beginnen neu).
+- Beim Start kann der erste Regelzyklus laufen, bevor der Sensor seinen ersten
+  Wert hat; der Regler meldet dann kurz einen fehlenden Regelsensor.

@@ -28,6 +28,8 @@ from .const import (
     CONF_PANEL_MINIMAL_OVERVIEW,
     DEFAULT_PANEL_MINIMAL_OVERVIEW,
     CONF_FULL_CHARGE_DUE_ENABLED,
+    CONF_EGT_PHASE_LIMIT_ENABLED,
+    CONF_EGT_PV_FORECAST_ENABLED,
     DEFAULT_FULL_CHARGE_DUE_ENABLED,
     CONF_OFFGRID_POWER_SENSOR,
     CONF_OFFGRID_MODE_ENABLED,
@@ -94,6 +96,11 @@ async def async_setup_entry(
         entities.append(CapacityProtectionExcludedDevicesSwitch(hass, entry, controller))
         # FORK: full-charge obligation works through capacity protection.
         entities.append(FullChargeDueSwitch(hass, entry, controller))
+
+    # FORK: EEG grid target switches (docs/fork/10-eeg-netzvorgabe.md)
+    if controller and getattr(controller, "_eeg_grid_target", None) is not None:
+        entities.append(EegPhaseLimitSwitch(hass, entry, controller))
+        entities.append(EegPvForecastSwitch(hass, entry, controller))
 
     # Add temperature charge limit switch (system-level, when configured)
     if controller and CONF_ENABLE_TEMP_CHARGE_LIMIT in entry.data:
@@ -1637,3 +1644,20 @@ class WeeklyFullChargeEnableSwitch(SwitchEntity):
             "model": "Multi-Battery System",
         }
 
+
+class EegPhaseLimitSwitch(_ForkConfigFlagSwitch):
+    """FORK: EEG grid target - include the phase cap (hardware limit). Default on."""
+
+    _conf_key = CONF_EGT_PHASE_LIMIT_ENABLED
+    _default = True
+    _icon = "mdi:sine-wave"
+    _label = "EEG grid target phase limit"
+
+
+class EegPvForecastSwitch(_ForkConfigFlagSwitch):
+    """FORK: EEG grid target - use the PV forecast branch. Default on."""
+
+    _conf_key = CONF_EGT_PV_FORECAST_ENABLED
+    _default = True
+    _icon = "mdi:solar-power-variant-outline"
+    _label = "EEG grid target PV forecast"

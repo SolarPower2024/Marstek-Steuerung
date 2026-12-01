@@ -159,6 +159,8 @@ from .control.pack_soc import control_vmax, soc_vs_ceiling
 from .control.weekly_full_charge import WeeklyFullChargeManager
 # FORK: full-charge obligation (docs/fork/09-vollladungs-pflicht.md)
 from .control.full_charge_due import FullChargeDueManager
+# FORK: EEG grid target (docs/fork/10-eeg-netzvorgabe.md)
+from .control.eeg_grid_target_source import EegGridTargetSource, egt_configured
 from .control.max_soc_charge import MaxSocChargeManager
 from .control.temperature_limit import TemperatureChargeLimitManager
 from .control.phase_power_limit import PhasePowerLimiter
@@ -7865,6 +7867,15 @@ async def _async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, opened: li
     # FORK: full-charge obligation - restore the last full-charge time
     await controller._full_charge_due_mgr.load_state()
 
+    # FORK: EEG grid target (docs/fork/10-eeg-netzvorgabe.md) - virtual grid
+    # meter published as a sensor. Started before the control timers so the
+    # first value exists as early as possible.
+    controller._eeg_grid_target = None
+    if egt_configured(entry.data):
+        controller._eeg_grid_target = EegGridTargetSource(hass, entry)
+        controller._eeg_grid_target.async_start()
+        entry.async_on_unload(controller._eeg_grid_target.async_stop)
+
     # Set up the control safety timer and store unsub callbacks for manual cancellation during unload.
     # Each unsub is registered twice: stored in hass.data so async_unload_entry can cancel
     # the timers early (before platform teardown), and via entry.async_on_unload so HA cleans
@@ -8059,6 +8070,9 @@ async def _async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, opened: li
         _LOGGER.debug("Config entry updated, hot-reloading controller parameters")
         if controller:
             controller.update_pd_parameters()
+            # FORK: EEG grid target - switches act at once, no reload.
+            if getattr(controller, "_eeg_grid_target", None) is not None:
+                controller._eeg_grid_target.recalculate()
         # Keep the recovery copy in sync with the latest options.
         from .config_backup import async_save_config_backup
         await async_save_config_backup(hass)
