@@ -1920,6 +1920,10 @@ class OptionsFlowHandler(OptionsFlow):
             new_data.pop(CONF_PHYSICAL_GRID_INVERTED, None)
         if not new_data.get(CONF_CAPACITY_PROTECTION_LIMIT_ENTITY):
             new_data.pop(CONF_CAPACITY_PROTECTION_LIMIT_ENTITY, None)
+        # FORK: EEG grid target - drop cleared entity fields.
+        for key in [k for k in new_data if k.startswith("egt_") and k.endswith(("_sensor", "_entity"))]:
+            if not new_data.get(key):
+                new_data.pop(key, None)
         new_data[CONF_ENABLE_BALANCE_MONITOR] = True
         entry_id = self.config_entry.entry_id
         mark_reload_pending(self.hass, entry_id)
@@ -1952,8 +1956,79 @@ class OptionsFlowHandler(OptionsFlow):
             "batteries",
             "time_slots",
             "excluded_devices",
+            "eeg_grid_target",  # FORK: docs/fork/10-eeg-netzvorgabe.md
         ]
         return self.async_show_menu(step_id="init", menu_options=menu_options)
+
+    async def async_step_eeg_grid_target(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """FORK: EEG grid target sources and parameters (docs/fork/10-eeg-netzvorgabe.md)."""
+        from .const.integration_const import (
+            CONF_EGT_ENABLED,
+            EGT_ENTITY_KEYS,
+            EGT_PARAM_DEFAULTS,
+            EGT_REQUIRED_KEYS,
+        )
+
+        errors: dict[str, str] = {}
+        current = self.config_entry.data
+        if user_input is not None:
+            enabled = bool(user_input.get(CONF_EGT_ENABLED, False))
+            if enabled and any(not user_input.get(k) for k in EGT_REQUIRED_KEYS):
+                errors["base"] = "egt_sources_missing"
+            if not errors:
+                self.config_data[CONF_EGT_ENABLED] = enabled
+                for key in EGT_ENTITY_KEYS:
+                    self.config_data[key] = user_input.get(key) or None
+                for key, default in EGT_PARAM_DEFAULTS.items():
+                    self.config_data[key] = float(user_input.get(key, default))
+                return await self._save_and_finish()
+
+        values = {**current, **(user_input or {})}
+
+        def entity_field(key: str):
+            value = values.get(key)
+            return vol.Optional(
+                key, description={"suggested_value": value} if value else {}
+            )
+
+        number_cfg = {
+            "egt_phase_limit_w": (0, 20000, 100, "W"),
+            "egt_capacity_kwh": (0.5, 100, 0.01, "kWh"),
+            "egt_pv_remaining_factor": (0, 2, 0.05, None),
+            "egt_pv_remaining_safety": (0, 2, 0.05, None),
+            "egt_pv_threshold_w": (0, 5000, 10, "W"),
+            "egt_ev_threshold_w": (0, 5000, 10, "W"),
+            "egt_ac_max_age_s": (5, 600, 5, "s"),
+            "egt_forecast_hysteresis_kwh": (0, 5, 0.05, "kWh"),
+            "egt_pv_only_hold_min": (0, 120, 1, "min"),
+        }
+        schema: dict[Any, Any] = {
+            vol.Required(
+                CONF_EGT_ENABLED, default=bool(values.get(CONF_EGT_ENABLED, False))
+            ): BooleanSelector(),
+        }
+        for key in EGT_ENTITY_KEYS:
+            domains = (
+                ["sensor", "number", "input_number"]
+                if key in ("egt_soc_max_entity", "egt_soc_min_entity")
+                else ["sensor"]
+            )
+            schema[entity_field(key)] = EntitySelector(EntitySelectorConfig(domain=domains))
+        for key, default in EGT_PARAM_DEFAULTS.items():
+            lo, hi, step, unit = number_cfg[key]
+            cfg = {"min": lo, "max": hi, "step": step, "mode": NumberSelectorMode.BOX}
+            if unit:
+                cfg["unit_of_measurement"] = unit
+            schema[vol.Required(key, default=float(values.get(key, default)))] = (
+                NumberSelector(NumberSelectorConfig(**cfg))
+            )
+        return self.async_show_form(
+            step_id="eeg_grid_target",
+            data_schema=vol.Schema(schema),
+            errors=errors or None,
+        )
 
     async def async_step_remove_battery(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         """Remove one specific battery (the count flow can only drop the last one)."""

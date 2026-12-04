@@ -458,7 +458,8 @@
           "weekly_full_charge": "Weekly full charge",
           "temp_charge_limit": "Temperature charge limit",
           "capacity_protection": "Capacity protection",
-          "pd_advanced": "PD controller (advanced)"
+          "pd_advanced": "PD controller (advanced)",
+          "eeg_grid_target": "EEG grid target"
         }
       },
       "sensors": {
@@ -802,6 +803,44 @@
           "system_max_charge_power": "Optional cap for combined charge power across all active batteries. 0 = disabled; per-battery limits still apply.",
           "system_max_discharge_power": "Optional cap for combined discharge power across all active batteries. 0 = disabled; per-battery limits still apply."
         }
+      },
+      "eeg_grid_target": {
+        "title": "EEG grid target",
+        "description": "Virtual grid meter for energy communities. The sensor is called \"EEG grid target\".",
+        "data": {
+          "egt_enabled": "Enable EEG grid target",
+          "egt_supplier_import_sensor": "Grid import from supplier (W)",
+          "egt_community_import_sensor": "Grid import from energy community (W)",
+          "egt_export_sensor": "Own export (W, optional)",
+          "egt_feed_in_sensor": "Energy community surplus (W)",
+          "egt_pv_power_sensor": "Own PV power (W)",
+          "egt_pv_remaining_sensor": "PV forecast remaining today (kWh)",
+          "egt_soc_sensor": "Battery SOC (%)",
+          "egt_soc_max_entity": "Charge SOC limit (%)",
+          "egt_soc_min_entity": "Discharge SOC limit (%)",
+          "egt_phase_sensor": "Power of the battery phase (W)",
+          "egt_battery_ac_sensor": "Battery AC power (W)",
+          "egt_ev_power_sensor": "EV charger power (W, optional)",
+          "egt_phase_limit_w": "Phase limit (W)",
+          "egt_capacity_kwh": "Battery capacity (kWh)",
+          "egt_pv_remaining_factor": "PV forecast factor",
+          "egt_pv_remaining_safety": "PV forecast safety factor",
+          "egt_pv_threshold_w": "PV threshold (W)",
+          "egt_ev_threshold_w": "EV threshold (W)",
+          "egt_ac_max_age_s": "Max. age of AC value (s)",
+          "egt_forecast_hysteresis_kwh": "Forecast hysteresis (kWh)",
+          "egt_pv_only_hold_min": "Minimum hold time PV branch (min)"
+        },
+        "data_description": {
+          "egt_enabled": "Computes a virtual grid meter as a sensor. It controls only when selected as control sensor under Sensors.",
+          "egt_supplier_import_sensor": "Current import from the energy supplier.",
+          "egt_community_import_sensor": "Current import from the energy community.",
+          "egt_export_sensor": "If empty, 0 is assumed.",
+          "egt_feed_in_sensor": "Available surplus, negative or 0.",
+          "egt_phase_sensor": "Missing value blocks charging.",
+          "egt_battery_ac_sensor": "Negative while charging, positive while discharging.",
+          "egt_ev_power_sensor": "While the EV charges, the PV forecast branch is off."
+        }
       }
     },
     "error": {
@@ -828,7 +867,8 @@
       "manual_requires_single_direction": "Manual mode forces a single direction: tick either Allow charge or Allow discharge, not both.",
       "host_or_serial_required": "Enter either an IP address (TCP) or a serial port path (Modbus RTU).",
       "missing_power_sensor": "Select a device power sensor, or enable EV charger without power telemetry and select an activity sensor.",
-      "missing_activity_sensor": "Select an Activity / EV charging sensor for Dynamic Power Control or an EV charger without power telemetry."
+      "missing_activity_sensor": "Select an Activity / EV charging sensor for Dynamic Power Control or an EV charger without power telemetry.",
+      "egt_sources_missing": "Required sources for the EEG grid target are missing."
     }
   },
   "selector": {
@@ -939,6 +979,12 @@
       },
       "full_charge_due_enabled": {
         "name": "Full charge obligation"
+      },
+      "egt_phase_limit_enabled": {
+        "name": "EEG grid target phase limit"
+      },
+      "egt_pv_forecast_enabled": {
+        "name": "EEG grid target PV forecast"
       }
     },
     "sensor": {
@@ -1287,6 +1333,9 @@
           "due": "Full charge due",
           "due_inactive": "Due (peak shaving off)"
         }
+      },
+      "system_eeg_grid_target": {
+        "name": "EEG grid target"
       }
     },
     "binary_sensor": {

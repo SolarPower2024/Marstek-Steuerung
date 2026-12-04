@@ -510,6 +510,65 @@ CONF_FULL_CHARGE_DUE_INTERVAL_DAYS = "full_charge_due_interval_days"
 DEFAULT_FULL_CHARGE_DUE_INTERVAL_DAYS = 7
 
 
+# FORK: EEG grid target (docs/fork/10-eeg-netzvorgabe.md). A virtual grid
+# meter computed from community/supplier meters, PV forecast and phase load.
+# Published as a sensor; select it as consumption sensor to let it drive PD.
+CONF_EGT_ENABLED = "egt_enabled"
+CONF_EGT_SUPPLIER_IMPORT_SENSOR = "egt_supplier_import_sensor"   # W, import from supplier
+CONF_EGT_COMMUNITY_IMPORT_SENSOR = "egt_community_import_sensor" # W, import from community
+CONF_EGT_EXPORT_SENSOR = "egt_export_sensor"                     # W, own export (optional)
+CONF_EGT_FEED_IN_SENSOR = "egt_feed_in_sensor"                   # W, community surplus (<= 0)
+CONF_EGT_PV_POWER_SENSOR = "egt_pv_power_sensor"                 # W, own PV now
+CONF_EGT_PV_REMAINING_SENSOR = "egt_pv_remaining_sensor"         # kWh, forecast rest of today
+CONF_EGT_SOC_SENSOR = "egt_soc_sensor"                           # %
+CONF_EGT_SOC_MAX_ENTITY = "egt_soc_max_entity"                   # %, charge limit
+CONF_EGT_SOC_MIN_ENTITY = "egt_soc_min_entity"                   # %, discharge limit
+CONF_EGT_PHASE_SENSOR = "egt_phase_sensor"                       # W, battery phase
+CONF_EGT_BATTERY_AC_SENSOR = "egt_battery_ac_sensor"             # W, - charge / + discharge
+CONF_EGT_EV_POWER_SENSOR = "egt_ev_power_sensor"                 # W, EV charger (optional)
+EGT_REQUIRED_KEYS = [
+    CONF_EGT_SUPPLIER_IMPORT_SENSOR,
+    CONF_EGT_COMMUNITY_IMPORT_SENSOR,
+    CONF_EGT_FEED_IN_SENSOR,
+    CONF_EGT_PV_POWER_SENSOR,
+    CONF_EGT_PV_REMAINING_SENSOR,
+    CONF_EGT_SOC_SENSOR,
+    CONF_EGT_SOC_MAX_ENTITY,
+    CONF_EGT_SOC_MIN_ENTITY,
+    CONF_EGT_PHASE_SENSOR,
+    CONF_EGT_BATTERY_AC_SENSOR,
+]
+EGT_OPTIONAL_KEYS = [CONF_EGT_EXPORT_SENSOR, CONF_EGT_EV_POWER_SENSOR]
+EGT_ENTITY_KEYS = EGT_REQUIRED_KEYS + EGT_OPTIONAL_KEYS
+# Parameters: key -> default
+CONF_EGT_PHASE_LIMIT_W = "egt_phase_limit_w"
+CONF_EGT_CAPACITY_KWH = "egt_capacity_kwh"
+CONF_EGT_PV_REMAINING_FACTOR = "egt_pv_remaining_factor"
+CONF_EGT_PV_REMAINING_SAFETY = "egt_pv_remaining_safety"
+CONF_EGT_PV_THRESHOLD_W = "egt_pv_threshold_w"
+CONF_EGT_EV_THRESHOLD_W = "egt_ev_threshold_w"
+CONF_EGT_AC_MAX_AGE_S = "egt_ac_max_age_s"
+CONF_EGT_FORECAST_HYSTERESIS_KWH = "egt_forecast_hysteresis_kwh"
+CONF_EGT_PV_ONLY_HOLD_MIN = "egt_pv_only_hold_min"
+EGT_PARAM_DEFAULTS = {
+    CONF_EGT_PHASE_LIMIT_W: 4600.0,
+    CONF_EGT_CAPACITY_KWH: 5.12,
+    CONF_EGT_PV_REMAINING_FACTOR: 0.7,
+    CONF_EGT_PV_REMAINING_SAFETY: 0.9,
+    CONF_EGT_PV_THRESHOLD_W: 200.0,
+    CONF_EGT_EV_THRESHOLD_W: 100.0,
+    CONF_EGT_AC_MAX_AGE_S: 90.0,
+    CONF_EGT_FORECAST_HYSTERESIS_KWH: 0.3,
+    CONF_EGT_PV_ONLY_HOLD_MIN: 20.0,
+}
+# Live switches (config flags, no reload): take an influence out of the formula.
+CONF_EGT_PHASE_LIMIT_ENABLED = "egt_phase_limit_enabled"
+CONF_EGT_PV_FORECAST_ENABLED = "egt_pv_forecast_enabled"
+# Extra recalculation tick so an expired hold time takes effect without a
+# source update.
+EGT_TICK_S = 60
+
+
 def capacity_protection_soc_hysteresis(data) -> float:
     """FORK: configured SOC release hysteresis in % (missing -> default)."""
     value = data.get(CONF_CAPACITY_PROTECTION_SOC_HYSTERESIS)
