@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.1] - Fork
+
+### Added
+
+- **evcc-Schnittstelle** (Doku: docs/fork/12-evcc-schnittstelle.md), gleiche Namen und Regeln wie die Integration „evcc Peak Fronius“: evcc sagt nur, was gelten soll, die Steuerung regelt selbst. Ohne Wirkung, solange evcc die neuen Entitäten nicht schreibt; die bisherige Ansteuerung über manuelle Steuerung funktioniert weiter. Config-Entry-Version bleibt 16, keine Migration.
+  - Auswahl **evcc-Anforderung** (`normal` / `grid_charge` / `hold`, Standard `normal`) und Zahl **evcc-Netzladeleistung** (W).
+  - **Netzladen**: Die Steuerung lädt selbst mit der Netzladeleistung, ohne manuelle Steuerung oder Betriebsmodus. Grenzen: Max-SoC, Ladeleistung der Batterie, Phasenlimit und mit Peak Shaving das (15-min-)Peak-Limit für den Netzbezug inklusive Ladung; die Ladeleistung wird dafür gekürzt, nicht nur pausiert. Liegt schon die Hauslast über dem Limit, deckt die Batterie die Spitze.
+  - **Halten**: Kein Entladen außer für Spitzen über dem Limit, Laden aus PV-Überschuss bleibt erlaubt. Ersetzt das Hochsetzen der SoC-Schwelle auf 100 %; die eingestellte Schwelle bleibt unverändert. Ohne Peak Shaving: Entladesperre.
+  - **Lebenszeichen**: evcc schreibt das Peak-Limit mindestens einmal je Viertelstunde, auch mit gleichem Wert; gezählt wird der Zeitpunkt des Schreibens. Bis 2 Minuten in die nächste Viertelstunde zählt ein Schreiben aus der vorigen noch, optional kürzere Frist (`evcc_heartbeat_timeout_min`, Standard 0 = aus). Ohne Lebenszeichen und nach einem Start bis zum ersten Schreiben wirkt jede Anforderung wie `normal`; Peak Shaving läuft mit dem eingestellten Limit weiter.
+  - Diagnosesensor **evcc-Schnittstelle** (`no_evcc` / `normal` / `grid_charge` / `hold`) mit Anforderung, Lebenszeichen, letzter Schreibzeit und Grund einer gekürzten Netzladung (`grid_charge_limited_by`).
+
 ## [2.0.0] - Fork
 
 Eigenständige Fork-Linie. Basis bleibt upstream 1.6.1 mit dem Fork-Stand 1.6.1.4; aus upstream 2.0.0 sind nur die für Marstek-Steuerung relevanten Teile übernommen. Die Config-Entry-Version bleibt 16, es gibt keine Migration. Alle neuen Schalter sind per Standard aus. Doku: docs/fork/11-version-2.0.md.

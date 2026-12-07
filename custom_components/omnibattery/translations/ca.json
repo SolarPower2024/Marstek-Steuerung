@@ -1314,6 +1314,15 @@
           "due": "Càrrega completa pendent",
           "due_inactive": "Pendent (retall de pics desactivat)"
         }
+      },
+      "system_evcc_status": {
+        "name": "Interfície evcc",
+        "state": {
+          "no_evcc": "Sense evcc",
+          "normal": "Normal",
+          "grid_charge": "Càrrega de xarxa",
+          "hold": "Mantenir"
+        }
       }
     },
     "binary_sensor": {
@@ -1387,6 +1396,14 @@
           "aggressive": "Agressiu",
           "very_aggressive": "Molt Agressiu",
           "custom": "Personalitzat"
+        }
+      },
+      "evcc_request": {
+        "name": "Sol·licitud evcc",
+        "state": {
+          "normal": "Normal",
+          "grid_charge": "Càrrega de xarxa",
+          "hold": "Mantenir"
         }
       }
     },
@@ -1504,6 +1521,12 @@
       },
       "full_charge_due_interval_days": {
         "name": "Interval de càrrega completa obligatòria"
+      },
+      "evcc_grid_charge_power": {
+        "name": "Potència de càrrega de xarxa evcc"
+      },
+      "evcc_heartbeat_timeout_min": {
+        "name": "Termini de senyal de vida evcc"
       }
     },
     "button": {

@@ -169,6 +169,8 @@ from .const import integration_const as _fork_const
 from .control.relay_guard import RelayGuard
 # FORK: grid view (docs/fork/02-architektur.md)
 from .control.grid_view import GridView
+# FORK: evcc interface (docs/fork/12-evcc-schnittstelle.md)
+from .control import evcc_interface as _evcc
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -833,6 +835,10 @@ class ChargeDischargeController:
         # FORK: full-charge obligation (docs/fork/09-vollladungs-pflicht.md)
         self._read_full_charge_due_config(config_entry.data)
         self._read_fork_flags(config_entry.data)  # FORK: 2.0 flags (window, relay fixes)
+        # FORK: evcc interface (docs/fork/12-evcc-schnittstelle.md)
+        self._evcc = _evcc.EvccInterface()
+        self._evcc.configure(config_entry.data.get(_fork_const.CONF_EVCC_HEARTBEAT_TIMEOUT_MIN))
+        self._evcc_cycle_hold = False
         self.capacity_protection_limit = config_entry.data.get(CONF_CAPACITY_PROTECTION_LIMIT, DEFAULT_CAPACITY_PROTECTION_LIMIT)
         self._capacity_protection_active = False  # True while either peak-shaving mode intervenes
         self._excluded_included_adjustment = 0.0  # Tracks excluded device adjustment for included_in_consumption devices
@@ -1638,6 +1644,9 @@ class ChargeDischargeController:
         self.capacity_protection_soc_hysteresis = _fork_const.capacity_protection_soc_hysteresis(self.config_entry.data)  # FORK
         self._read_full_charge_due_config(self.config_entry.data)  # FORK
         self._read_fork_flags(self.config_entry.data)  # FORK: 2.0 flags
+        evcc = getattr(self, "_evcc", None)
+        if evcc is not None:  # FORK: evcc interface
+            evcc.configure(self.config_entry.data.get(_fork_const.CONF_EVCC_HEARTBEAT_TIMEOUT_MIN))
         self.capacity_protection_limit = self.config_entry.data.get(CONF_CAPACITY_PROTECTION_LIMIT, DEFAULT_CAPACITY_PROTECTION_LIMIT)
 
         _LOGGER.info(
@@ -2446,6 +2455,7 @@ class ChargeDischargeController:
         self._refresh_normal_balance_blocks()
         self._refresh_battery_charge_limit_blocks()
         self._refresh_battery_discharge_limit_blocks()
+        ChargeDischargeController._refresh_evcc_hold_block(self)  # FORK: evcc interface
 
     def _is_operation_allowed(self, is_charging: bool) -> bool:
         """Return True if the refreshed blocker registry allows this operation."""
@@ -3237,7 +3247,12 @@ class ChargeDischargeController:
         self._capacity_protection_status["soc_threshold"] = effective_threshold
         # FORK: full-charge obligation raises the effective threshold to 100 %
         self._capacity_protection_status["full_charge_due"] = (
-            effective_threshold != self.capacity_protection_soc_threshold
+            ChargeDischargeController._full_charge_due_soc_threshold(self)
+            != self.capacity_protection_soc_threshold
+        )
+        # FORK: evcc "hold" (or a grid charge at the peak limit) does the same
+        self._capacity_protection_status["evcc_hold"] = (
+            ChargeDischargeController._evcc_hold_active(self)
         )
         # FORK: SOC at which a running protection ends (threshold + hysteresis)
         self._capacity_protection_status["soc_release"] = (
@@ -3458,6 +3473,13 @@ class ChargeDischargeController:
         value is left as it is: an external writer of the number entity cannot
         lift the block.
         """
+        # FORK: evcc "hold" - discharge only for peaks (docs/fork/12-evcc-schnittstelle.md)
+        if ChargeDischargeController._evcc_hold_active(self):
+            return _evcc.HOLD_SOC_THRESHOLD
+        return ChargeDischargeController._full_charge_due_soc_threshold(self)
+
+    def _full_charge_due_soc_threshold(self) -> float:
+        """FORK: configured threshold, raised to 100 % while a full charge is due."""
         configured = self.capacity_protection_soc_threshold
         manager = getattr(self, "_full_charge_due_mgr", None)
         if manager is None:
@@ -3508,6 +3530,235 @@ class ChargeDischargeController:
             / len(coordinators_with_data)
         )
         return ChargeDischargeController._capacity_protection_soc_below(self, avg_soc)
+
+    # ------------------------------------------------------------------
+    # FORK: evcc interface (docs/fork/12-evcc-schnittstelle.md)
+    # ------------------------------------------------------------------
+
+    def record_evcc_limit_write(self) -> None:
+        """FORK: the peak limit number was written - evcc's sign of life."""
+        evcc = getattr(self, "_evcc", None)
+        if evcc is None:
+            return
+        evcc.record_limit_write(dt_util.utcnow())
+        self.schedule_control_cycle()
+
+    def set_evcc_request(self, request: str) -> bool:
+        """FORK: request normal / grid_charge / hold (written by evcc)."""
+        evcc = getattr(self, "_evcc", None)
+        if evcc is None or not evcc.set_request(request):
+            return False
+        self.schedule_control_cycle()
+        return True
+
+    def set_evcc_grid_charge_power(self, power) -> None:
+        """FORK: grid charge power for the request grid_charge (W)."""
+        evcc = getattr(self, "_evcc", None)
+        if evcc is None:
+            return
+        evcc.set_grid_charge_power(power)
+        self.schedule_control_cycle()
+
+    def get_evcc_status(self) -> dict:
+        """FORK: state and attributes of the evcc status sensor."""
+        evcc = getattr(self, "_evcc", None)
+        return {} if evcc is None else evcc.status(dt_util.utcnow())
+
+    def _evcc_effective_request(self) -> str:
+        """FORK: the request that applies now (normal without sign of life)."""
+        evcc = getattr(self, "_evcc", None)
+        if evcc is None:
+            return _evcc.REQUEST_NORMAL
+        return evcc.effective_request(dt_util.utcnow())
+
+    def _evcc_hold_active(self) -> bool:
+        """FORK: evcc asks to hold, or a grid charge stands at the peak limit
+        this cycle: no discharge except for peaks above the limit."""
+        if getattr(self, "_evcc_cycle_hold", False):
+            return True
+        return ChargeDischargeController._evcc_effective_request(self) == _evcc.REQUEST_HOLD
+
+    def _refresh_evcc_hold_block(self) -> None:
+        """FORK: "hold" without capacity protection blocks every discharge.
+
+        With capacity protection the hold works through the effective SOC
+        threshold (100 %), so peaks above the limit are still shaved.
+        """
+        if not hasattr(self, "set_discharge_block"):
+            return
+        if (
+            not getattr(self, "capacity_protection_enabled", False)
+            and ChargeDischargeController._evcc_effective_request(self) == _evcc.REQUEST_HOLD
+        ):
+            self.set_discharge_block("evcc_hold", "evcc_hold")
+        else:
+            self.remove_discharge_block("evcc_hold")
+
+    def _evcc_grid_charge_batteries(self) -> list:
+        """FORK: batteries the grid charge may command (as the PD pool)."""
+        is_excluded = getattr(getattr(self, "_non_responsive", None), "is_excluded", None)
+        slot_owned = getattr(self, "_manual_slot_owned", None) or set()
+        pool = []
+        for coordinator in self.coordinators:
+            if coordinator.data is None or not getattr(coordinator, "is_available", True):
+                continue
+            if ChargeDischargeController._is_battery_manual_owned(coordinator):
+                continue
+            if coordinator in slot_owned or getattr(coordinator, "rs485_user_disabled", False):
+                continue
+            if callable(is_excluded) and is_excluded(coordinator):
+                continue
+            if self._is_backup_function_active(coordinator):
+                continue
+            pool.append(coordinator)
+        return pool
+
+    def _reset_pd_after_evcc(self, power: float, charging: list) -> None:
+        """FORK: the PD restarts from the grid charge's command, not its own."""
+        self.previous_power = power
+        self.previous_sensor = None
+        self.previous_error = 0
+        self.last_output_sign = 1 if power > 0 else 0
+        self.sign_changes = 0
+        self._active_discharge_batteries = []
+        self._active_charge_batteries = list(charging)
+
+    async def _end_evcc_grid_charge(self) -> None:
+        """FORK: stop a running grid charge and hand the batteries to the PD."""
+        evcc = getattr(self, "_evcc", None)
+        if evcc is None:
+            return
+        evcc.grid_charge_w = 0.0
+        evcc.grid_charge_paused = False
+        if not evcc.grid_charge_running:
+            evcc.grid_charge_limited_by = None
+            return
+        evcc.grid_charge_running = False
+        for coordinator in ChargeDischargeController._evcc_grid_charge_batteries(self):
+            await self._set_battery_power(coordinator, 0, 0)
+        ChargeDischargeController._reset_pd_after_evcc(self, 0.0, [])
+        _LOGGER.info("evcc grid charge ended - automatic control resumes")
+
+    async def _apply_evcc_grid_charge(self, sensor_raw: float, physical: float | None) -> bool:
+        """FORK: carry out evcc's request for this cycle.
+
+        Returns True when the grid charge owns the cycle (the PD is skipped).
+        ``hold`` and ``normal`` return False and run through the PD; a grid
+        charge whose house load alone is above the peak limit also returns
+        False with ``_evcc_cycle_hold`` set, so peak shaving covers the peak.
+
+        Safety limits of the controller itself: the batteries' charge power
+        (max SOC taper, temperature), the charge blockers (max SOC, BMS
+        cutoff) and the phase limiter (both in ``_set_battery_power``), and
+        the peak limit (15-min window included) for grid import incl. charge.
+        """
+        self._evcc_cycle_hold = False
+        evcc = getattr(self, "_evcc", None)
+        if evcc is None:
+            return False
+        effective = evcc.effective_request(dt_util.utcnow())
+        evcc.last_effective = effective
+        evcc.hold_mode = None
+        if effective == _evcc.REQUEST_HOLD:
+            evcc.hold_mode = (
+                _evcc.HOLD_MODE_PEAKS_ONLY if self.capacity_protection_enabled
+                else _evcc.HOLD_MODE_BLOCK_DISCHARGE
+            )
+        if effective != _evcc.REQUEST_GRID_CHARGE:
+            await ChargeDischargeController._end_evcc_grid_charge(self)
+            return False
+
+        pool = ChargeDischargeController._evcc_grid_charge_batteries(self)
+        if not pool:
+            await ChargeDischargeController._end_evcc_grid_charge(self)
+            evcc.grid_charge_limited_by = _evcc.LIMITED_NO_BATTERY
+            return False
+
+        # House load without the batteries: never assume less charge than
+        # commanded (the AC telemetry trails a fresh command by seconds).
+        grid = physical if physical is not None else sensor_raw
+        measured = None
+        reader = getattr(self, "_measured_battery_power", None)
+        if callable(reader):
+            measured = reader()
+        battery = float(measured) if measured is not None else 0.0
+        if evcc.grid_charge_running and (self.previous_power or 0) > battery:
+            battery = float(self.previous_power)
+        house = float(grid) - battery
+
+        headroom = None
+        if self.capacity_protection_enabled:
+            limit = ChargeDischargeController._effective_peak_limit(self)
+            headroom = limit - house
+            if headroom < 0:
+                # The house alone is above the limit: no grid charge, the PD
+                # shaves the peak as with "hold".
+                await ChargeDischargeController._end_evcc_grid_charge(self)
+                self._evcc_cycle_hold = True
+                evcc.hold_mode = _evcc.HOLD_MODE_PEAKS_ONLY
+                evcc.grid_charge_limited_by = _evcc.LIMITED_PEAK
+                evcc.grid_charge_paused = True
+                cycle_trace.put(self, evcc="grid_charge_peak", evcc_house=house)
+                return False
+        contracted = float(getattr(self, "max_contracted_power", 0) or 0)
+        if contracted > 0:
+            room = contracted - house
+            headroom = room if headroom is None else min(headroom, room)
+
+        blocked: dict = {}
+        free = []
+        for coordinator in pool:
+            blockers = self.get_charge_blockers(coordinator)
+            if blockers:
+                blocked.update(blockers)
+            else:
+                free.append(coordinator)
+        limits = {c: max(0, int(self._battery_power_limit(c, True))) for c in free}
+        result = _evcc.grid_charge_power(
+            requested_w=evcc.grid_charge_power_w,
+            max_w=sum(limits.values()),
+            min_w=float(getattr(self, "min_charge_power", 0) or 0),
+            headroom_w=headroom,
+            last_w=evcc.grid_charge_w,
+            paused=evcc.grid_charge_paused,
+        )
+        limited_by = result.limited_by
+        if not free and evcc.grid_charge_power_w > 0:
+            limited_by = _evcc.max_soc_reason(blocked)
+
+        total_limit = sum(limits.values())
+        written = 0.0
+        charging = []
+        phase_limiter = getattr(self, "_phase_power_limiter", None)
+        phase_limited = getattr(phase_limiter, "_limited_batteries", None) or {}
+        for coordinator in pool:
+            share = 0.0
+            if coordinator in limits and total_limit > 0 and result.power_w > 0:
+                share = _evcc.floor_step(result.power_w * limits[coordinator] / total_limit)
+            ok = await self._set_battery_power(coordinator, share, 0)
+            if share > 0:
+                if coordinator in phase_limited:
+                    limited_by = _evcc.LIMITED_PHASE
+                if ok:
+                    commanded = getattr(coordinator, "commanded_charge_power", share)
+                    try:
+                        commanded = float(commanded)
+                    except (TypeError, ValueError):
+                        commanded = share
+                    written += min(share, commanded) if commanded > 0 else share
+                    charging.append(coordinator)
+
+        evcc.grid_charge_w = result.power_w
+        evcc.grid_charge_paused = result.paused
+        evcc.grid_charge_limited_by = limited_by
+        evcc.grid_charge_running = True
+        ChargeDischargeController._reset_pd_after_evcc(self, written, charging)
+        cycle_trace.put(
+            self, evcc="grid_charge", evcc_req=evcc.grid_charge_power_w,
+            evcc_w=result.power_w, evcc_house=house, evcc_room=headroom,
+            evcc_lim=limited_by,
+        )
+        return True
 
     def reset_pid_state(self):
         """Manually reset PID controller state. Useful when system is unstable."""
@@ -6315,6 +6566,11 @@ class ChargeDischargeController:
             stale=is_stale, phys=physical, phys_new=physical_new,
             paced=getattr(self, "_timer_tick_paced", False),
         )
+        # FORK: evcc interface (docs/fork/12-evcc-schnittstelle.md) - a grid
+        # charge requested by evcc owns the cycle; hold/normal run the PD.
+        if await ChargeDischargeController._apply_evcc_grid_charge(self, sensor_raw, physical):
+            cycle_trace.put(self, exit="evcc_grid_charge")
+            return
 
         # Generic safety recalc on a silent sensor must re-evaluate structural state
         # (SOC/limits/blockers) but must NOT integrate the P term: the grid error is

@@ -1314,6 +1314,15 @@
           "due": "Carga completa pendiente",
           "due_inactive": "Pendiente (recorte de picos desactivado)"
         }
+      },
+      "system_evcc_status": {
+        "name": "Interfaz evcc",
+        "state": {
+          "no_evcc": "Sin evcc",
+          "normal": "Normal",
+          "grid_charge": "Carga desde red",
+          "hold": "Mantener"
+        }
       }
     },
     "binary_sensor": {
@@ -1387,6 +1396,14 @@
           "aggressive": "Agresivo",
           "very_aggressive": "Muy Agresivo",
           "custom": "Personalizado"
+        }
+      },
+      "evcc_request": {
+        "name": "Solicitud evcc",
+        "state": {
+          "normal": "Normal",
+          "grid_charge": "Carga desde red",
+          "hold": "Mantener"
         }
       }
     },
@@ -1504,6 +1521,12 @@
       },
       "full_charge_due_interval_days": {
         "name": "Intervalo de carga completa obligatoria"
+      },
+      "evcc_grid_charge_power": {
+        "name": "Potencia de carga desde red evcc"
+      },
+      "evcc_heartbeat_timeout_min": {
+        "name": "Plazo de señal de vida evcc"
       }
     },
     "button": {

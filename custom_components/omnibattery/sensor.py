@@ -42,6 +42,7 @@ from .sensors.aggregate_sensors import AGGREGATE_SENSOR_DEFINITIONS, SYSTEM_BATT
 from .sensors.aggregate_sensors import (  # FORK: diagnostic sensors
     EegGridTargetSensor,
     FullChargeDueSensor,
+    EvccInterfaceSensor,
     PeakGridSourceSensor,
     RelayGuardSensor,
 )
@@ -193,6 +194,8 @@ async def async_setup_entry(
         # FORK: full-charge obligation (works through capacity protection)
         if CONF_CAPACITY_PROTECTION_ENABLED in entry.data:
             entities.append(FullChargeDueSensor(controller))
+        # FORK: evcc interface (docs/fork/12-evcc-schnittstelle.md)
+        entities.append(EvccInterfaceSensor(controller))
         # FORK: EEG grid target (docs/fork/10-eeg-netzvorgabe.md)
         if getattr(controller, "_eeg_grid_target", None) is not None:
             entities.append(EegGridTargetSensor(controller._eeg_grid_target))

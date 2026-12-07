@@ -1363,6 +1363,15 @@
       },
       "system_eeg_grid_target": {
         "name": "EEG-Netzvorgabe"
+      },
+      "system_evcc_status": {
+        "name": "evcc-Schnittstelle",
+        "state": {
+          "no_evcc": "Kein evcc",
+          "normal": "Normal",
+          "grid_charge": "Netzladen",
+          "hold": "Halten"
+        }
       }
     },
     "binary_sensor": {
@@ -1436,6 +1445,14 @@
           "aggressive": "Aggressiv",
           "very_aggressive": "Sehr aggressiv",
           "custom": "Benutzerdefiniert"
+        }
+      },
+      "evcc_request": {
+        "name": "evcc-Anforderung",
+        "state": {
+          "normal": "Normal",
+          "grid_charge": "Netzladen",
+          "hold": "Halten"
         }
       }
     },
@@ -1553,6 +1570,12 @@
       },
       "full_charge_due_interval_days": {
         "name": "Intervall Vollladungs-Pflicht"
+      },
+      "evcc_grid_charge_power": {
+        "name": "evcc-Netzladeleistung"
+      },
+      "evcc_heartbeat_timeout_min": {
+        "name": "evcc-Lebenszeichen-Frist"
       }
     },
     "button": {

@@ -1314,6 +1314,15 @@
           "due": "Volledige lading vereist",
           "due_inactive": "Vereist (piekafvlakking uit)"
         }
+      },
+      "system_evcc_status": {
+        "name": "evcc-interface",
+        "state": {
+          "no_evcc": "Geen evcc",
+          "normal": "Normaal",
+          "grid_charge": "Laden van net",
+          "hold": "Vasthouden"
+        }
       }
     },
     "binary_sensor": {
@@ -1387,6 +1396,14 @@
           "aggressive": "Agressief",
           "very_aggressive": "Zeer agressief",
           "custom": "Aangepast"
+        }
+      },
+      "evcc_request": {
+        "name": "evcc-verzoek",
+        "state": {
+          "normal": "Normaal",
+          "grid_charge": "Laden van net",
+          "hold": "Vasthouden"
         }
       }
     },
@@ -1504,6 +1521,12 @@
       },
       "full_charge_due_interval_days": {
         "name": "Interval verplichte volledige lading"
+      },
+      "evcc_grid_charge_power": {
+        "name": "evcc-netlaadvermogen"
+      },
+      "evcc_heartbeat_timeout_min": {
+        "name": "evcc-levensteken-termijn"
       }
     },
     "button": {
