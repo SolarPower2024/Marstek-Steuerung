@@ -1,5 +1,27 @@
 # Changelog
 
+## [2.0.0] - Fork
+
+Eigenständige Fork-Linie. Basis bleibt upstream 1.6.1 mit dem Fork-Stand 1.6.1.4; aus upstream 2.0.0 sind nur die für Marstek-Steuerung relevanten Teile übernommen. Die Config-Entry-Version bleibt 16, es gibt keine Migration. Alle neuen Schalter sind per Standard aus. Doku: docs/fork/11-version-2.0.md.
+
+### Added
+
+- **Peak-Limit als 15-Minuten-Mittel** (Schalter `peak_window_15min_enabled`, aus upstream #506): Der Bezug des realen Netzzählers wird je Viertelstunde summiert. Mit eingeschaltetem Schalter und vertrauenswürdigem Viertel gilt als Peak-Limit der Bezug, den der Rest des Viertels noch ziehen darf, damit das Mittel am Limit bleibt. Kurze Spitzen gehen durch, solange Budget übrig ist. Nach einer Lücke, einem unbrauchbaren Wert oder einem Neustart gilt bis zur nächsten Viertelstundengrenze das normale Limit. Status: `window_valid`, `window_import_kwh`, `window_cap_w`.
+- **Peak-Diagnose** (aus upstream #506): `cap_requested_w` (was der Akku liefern müsste, um unter dem Limit zu bleiben) und `cap_delivered_w` (was er liefert) im Peak-Status; einmalige Warnung je Episode, wenn der Bezug 30 s über dem Limit bleibt.
+- **Relais-Fixes, je mit eigenem Schalter** (alle aus, Zähler im Sensor „Relais-Schutz“, Attribut `fixes` listet die aktiven):
+  - `relay_guard_stale_strict_enabled`: Ein Sicherheits-Timer-Zyklus ohne neuen Zählerwert darf nicht aus dem Stillstand einschalten und die Richtung nicht wechseln. Bisher ließ der Relais-Schutz diesen Zyklus ungeprüft durch, sodass eine Mindest-Entladung trotz Mindest-Aus-Zeit wieder einschalten konnte. Zähler `stale_blocked_today`.
+  - `relay_guard_error_debounce_enabled`: Ein großer Regelfehler überspringt Schaltbudget und Einschaltschwelle erst, wenn er 15 s ansteht. Kurze Lastspitzen lösen keinen Bypass mehr aus. Zähler `error_debounced_today`.
+  - `charge_spike_hold_enabled`: Eine laufende Ladung wird bei einer kurzen Lastspitze bis zu 30 s mit Mindestleistung gehalten statt sofort gestoppt, auch wenn der Kapazitätsschutz („conserving“) sie stoppen würde. Nie während Peak Shaving. Zähler `charge_spike_holds_today`.
+  - `discharge_floor_enabled`: Entladebefehle unter 50 W werden als 0 gesendet (außer beim Peak Shaving), weil die Batterie sie nicht stabil liefert. Zähler `discharge_floor_today`.
+
+### Fixed
+
+- **Kein falsches Repair „liefert nicht“ nach kurzem Schreibfehler** (upstream #945): Ein durchgegangener Schreibbefehl beendet eine Störungsphase, die nur aus Kommunikationsfehlern besteht.
+
+### Changed
+
+- **Kleinere Home-Assistant-Datenbank** (upstream #990): PD-Qualität, Zellspannungsdifferenz, Hausverbrauch-Rohbilanz, Ladereihenfolge, Feedforward, Entladefenster, die Phasenströme des Dreiphasen-Schutzes und die Zahlen pro Regelzyklus im Integrationsstatus werden nicht mehr in die Historie geschrieben. Der Kapazitätsschutz-Block des Integrationsstatus und alle Fork-Diagnosesensoren bleiben für Analysen in der Historie.
+
 ## [1.6.1.4] - Fork
 
 ### Added
