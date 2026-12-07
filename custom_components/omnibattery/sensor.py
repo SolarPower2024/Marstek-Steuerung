@@ -8,6 +8,7 @@ from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorStateClass,
 )
+from homeassistant.const import MATCH_ALL
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
@@ -330,6 +331,10 @@ class MarstekVenusSensor(CoordinatorEntity, SensorEntity):
 class DischargeWindowSensor(SensorEntity):
     """Diagnostic sensor showing whether we are currently inside an allowed discharge window."""
 
+    # #990: per-battery keys carry the battery name, so only MATCH_ALL
+    # covers them. The state already names who is active.
+    _unrecorded_attributes = frozenset({MATCH_ALL})
+
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         """Initialize the discharge window sensor."""
         self.hass = hass
@@ -527,6 +532,9 @@ class ActiveBatteriesSensor(SensorEntity):
 class ThreePhaseProtectionSensor(SensorEntity):
     """Diagnostic sensor showing the live three-phase protection envelope."""
 
+    # #990: per-phase currents change every poll.
+    _unrecorded_attributes = frozenset({"phases", "limited_battery_details"})
+
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, controller) -> None:
         """Initialize the three-phase protection status sensor."""
         self.hass = hass
@@ -639,6 +647,13 @@ class IntegrationStatusSensor(SensorEntity):
     Provides a single at-a-glance state representing the highest-priority
     active mode, from manual override down to normal PD control.
     """
+
+    # #990: numbers rewritten every control cycle, one attributes row each.
+    # FORK: only these; the capacity_protection block stays recorded, field
+    # analyses read it from the history.
+    _unrecorded_attributes = frozenset(
+        {"setpoint_active", "previous_power_w", "setpoint_offsets", "setpoint_overrides"}
+    )
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, controller) -> None:
         """Initialize the integration status sensor."""

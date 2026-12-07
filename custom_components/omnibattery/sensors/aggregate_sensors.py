@@ -141,6 +141,11 @@ class PdControlQualitySensor(SensorEntity):
     grid-error RMS (W) and oscillation rate live in the attributes.
     """
 
+    # #990: the live metrics change every cycle.
+    _unrecorded_attributes = frozenset(
+        {"rms_error_w", "oscillation_per_min", "metric_age_s"}
+    )
+
     # Thresholds for the verdict. Oscillation is the dominant symptom of
     # over-aggressive tuning (hunting); a high RMS with low oscillation is the
     # signature of sluggish tuning that never catches up.
@@ -404,6 +409,10 @@ _DAILY_AGGREGATE_SOURCE_KEYS = {
 
 class MarstekVenusAggregateSensor(RestoreEntity, SensorEntity):
     """Representation of an aggregate sensor combining all batteries."""
+
+    # #990: home consumption's raw balance changes with every state, so each
+    # state stored its own attributes row.
+    _unrecorded_attributes = frozenset({"raw_balance_w", "balance_quality"})
 
     def __init__(
         self, coordinators: list[MarstekVenusDataUpdateCoordinator], definition: dict, entry: ConfigEntry, hass: HomeAssistant
