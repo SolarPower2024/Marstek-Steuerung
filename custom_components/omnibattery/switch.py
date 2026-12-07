@@ -28,6 +28,7 @@ from .const import (
     CONF_PANEL_MINIMAL_OVERVIEW,
     DEFAULT_PANEL_MINIMAL_OVERVIEW,
     CONF_FULL_CHARGE_DUE_ENABLED,
+    CONF_PEAK_WINDOW_15MIN_ENABLED,
     CONF_EGT_PHASE_LIMIT_ENABLED,
     CONF_EGT_PV_FORECAST_ENABLED,
     DEFAULT_FULL_CHARGE_DUE_ENABLED,
@@ -96,6 +97,8 @@ async def async_setup_entry(
         entities.append(CapacityProtectionExcludedDevicesSwitch(hass, entry, controller))
         # FORK: full-charge obligation works through capacity protection.
         entities.append(FullChargeDueSwitch(hass, entry, controller))
+        # FORK 2.0: 15-minute window for the peak limit (upstream #506 step 4).
+        entities.append(PeakWindow15minSwitch(hass, entry, controller))
 
     # FORK: EEG grid target switches (docs/fork/10-eeg-netzvorgabe.md)
     if controller and getattr(controller, "_eeg_grid_target", None) is not None:
@@ -1489,6 +1492,16 @@ class FullChargeDueSwitch(_ForkConfigFlagSwitch):
     _default = DEFAULT_FULL_CHARGE_DUE_ENABLED
     _icon = "mdi:battery-lock"
     _label = "Full charge obligation"
+
+
+class PeakWindow15minSwitch(_ForkConfigFlagSwitch):
+    """FORK 2.0: the peak limit applies to each quarter hour's mean import on
+    the real grid meter (upstream #506 step 4). Default off."""
+
+    _conf_key = CONF_PEAK_WINDOW_15MIN_ENABLED
+    _default = False
+    _icon = "mdi:timer-sand"
+    _label = "Peak limit as 15-min mean"
 
 
 class OffgridModeSwitch(SwitchEntity):

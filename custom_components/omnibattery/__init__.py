@@ -832,6 +832,7 @@ class ChargeDischargeController:
         self._capacity_protection_soc_latched = False
         # FORK: full-charge obligation (docs/fork/09-vollladungs-pflicht.md)
         self._read_full_charge_due_config(config_entry.data)
+        self._read_fork_flags(config_entry.data)  # FORK: 2.0 flags (window, relay fixes)
         self.capacity_protection_limit = config_entry.data.get(CONF_CAPACITY_PROTECTION_LIMIT, DEFAULT_CAPACITY_PROTECTION_LIMIT)
         self._capacity_protection_active = False  # True while either peak-shaving mode intervenes
         self._excluded_included_adjustment = 0.0  # Tracks excluded device adjustment for included_in_consumption devices
@@ -1491,7 +1492,12 @@ class ChargeDischargeController:
         view, hass = getattr(self, "_grid_view", None), getattr(self, "hass", None)
         if view is None or hass is None:
             return self.capacity_protection_limit
-        return view.peak_limit(hass.states, self.capacity_protection_limit, dt_util.utcnow())
+        now = dt_util.utcnow()
+        limit = view.peak_limit(hass.states, self.capacity_protection_limit, now)
+        if getattr(self, _fork_const.CONF_PEAK_WINDOW_15MIN_ENABLED, False):
+            # FORK: 15-minute window (upstream #506 step 4), real meter only.
+            limit = view.window_limit(limit, now)
+        return limit
 
     def _peak_review_pending(self, physical: float | None) -> bool:
         """True if a new real-meter sample needs peak shaving to re-run P/D.
@@ -1624,6 +1630,7 @@ class ChargeDischargeController:
         self.capacity_protection_soc_threshold = self.config_entry.data.get(CONF_CAPACITY_PROTECTION_SOC_THRESHOLD, DEFAULT_CAPACITY_PROTECTION_SOC)
         self.capacity_protection_soc_hysteresis = _fork_const.capacity_protection_soc_hysteresis(self.config_entry.data)  # FORK
         self._read_full_charge_due_config(self.config_entry.data)  # FORK
+        self._read_fork_flags(self.config_entry.data)  # FORK: 2.0 flags
         self.capacity_protection_limit = self.config_entry.data.get(CONF_CAPACITY_PROTECTION_LIMIT, DEFAULT_CAPACITY_PROTECTION_LIMIT)
 
         _LOGGER.info(
@@ -3217,6 +3224,12 @@ class ChargeDischargeController:
         ChargeDischargeController._update_peak_cap_diagnostics(  # FORK: upstream #506 diagnostics
             self, estimated_house_load, limit, battery_power
         )
+        view = getattr(self, "_grid_view", None)
+        if view is not None:  # FORK: 15-minute window status (upstream #506 step 4)
+            self._capacity_protection_status.update(view.window_status())
+            self._capacity_protection_status["window_enabled"] = bool(
+                getattr(self, _fork_const.CONF_PEAK_WINDOW_15MIN_ENABLED, False)
+            )
         self._capacity_protection_status["grid_source"] = (  # FORK: grid view (docs/fork/02-architektur.md)
             "physical" if physical_actual is not None else "control"
         )
@@ -3313,6 +3326,11 @@ class ChargeDischargeController:
             cycle_trace.put(self, p_cp=0.0)
             return 0
         return new_power
+
+    def _read_fork_flags(self, data) -> None:
+        """FORK: plain on/off flags of 2.0, each its own switch (default off)."""
+        for key, default in _fork_const.FORK_FLAG_DEFAULTS.items():
+            setattr(self, key, bool(data.get(key, default)))
 
     def _read_full_charge_due_config(self, data) -> None:
         """FORK: read the full-charge obligation switch and interval."""

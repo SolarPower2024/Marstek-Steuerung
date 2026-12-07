@@ -506,6 +506,12 @@ DEFAULT_CAPACITY_PROTECTION_SOC_HYSTERESIS = 2
 # than the interval, discharge is limited to peak shaving until it is full.
 CONF_FULL_CHARGE_DUE_ENABLED = "full_charge_due_enabled"
 DEFAULT_FULL_CHARGE_DUE_ENABLED = False
+
+# FORK 2.0: on/off flags, each its own switch, default off (docs/fork/11-version-2.0.md)
+CONF_PEAK_WINDOW_15MIN_ENABLED = "peak_window_15min_enabled"
+FORK_FLAG_DEFAULTS = {
+    CONF_PEAK_WINDOW_15MIN_ENABLED: False,
+}
 CONF_FULL_CHARGE_DUE_INTERVAL_DAYS = "full_charge_due_interval_days"
 DEFAULT_FULL_CHARGE_DUE_INTERVAL_DAYS = 7
 

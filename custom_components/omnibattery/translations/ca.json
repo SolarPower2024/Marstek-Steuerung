@@ -951,6 +951,9 @@
       },
       "full_charge_due_enabled": {
         "name": "Càrrega completa obligatòria"
+      },
+      "peak_window_15min_enabled": {
+        "name": "Peak limit as 15-min mean"
       }
     },
     "sensor": {

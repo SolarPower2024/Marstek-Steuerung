@@ -985,6 +985,9 @@
       },
       "egt_pv_forecast_enabled": {
         "name": "EEG grid target PV forecast"
+      },
+      "peak_window_15min_enabled": {
+        "name": "Peak limit as 15-min mean"
       }
     },
     "sensor": {
