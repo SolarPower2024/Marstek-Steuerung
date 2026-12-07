@@ -267,6 +267,12 @@ class RelayGuardSensor(SensorEntity):
         "blocked_today",
         "throttled",
         "last_switch",
+        # FORK 2.0: counters of the relay fixes (stay in the history on purpose)
+        "stale_blocked_today",
+        "error_debounced_today",
+        "charge_spike_holds_today",
+        "discharge_floor_today",
+        "fixes",
     )
 
     def __init__(self, controller) -> None:

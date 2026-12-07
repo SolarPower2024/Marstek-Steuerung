@@ -954,6 +954,18 @@
       },
       "peak_window_15min_enabled": {
         "name": "Peak limit as 15-min mean"
+      },
+      "relay_guard_stale_strict_enabled": {
+        "name": "Relay guard: no engage on timer cycle"
+      },
+      "relay_guard_error_debounce_enabled": {
+        "name": "Relay guard: large error only after 15 s"
+      },
+      "charge_spike_hold_enabled": {
+        "name": "Hold charge through short load spikes"
+      },
+      "discharge_floor_enabled": {
+        "name": "No discharge below 50 W"
       }
     },
     "sensor": {

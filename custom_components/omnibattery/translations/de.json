@@ -1000,6 +1000,18 @@
       },
       "peak_window_15min_enabled": {
         "name": "Peak-Limit als 15-Min-Mittel"
+      },
+      "relay_guard_stale_strict_enabled": {
+        "name": "Relais-Schutz: kein Einschalten im Timer-Zyklus"
+      },
+      "relay_guard_error_debounce_enabled": {
+        "name": "Relais-Schutz: großer Fehler erst nach 15 s"
+      },
+      "charge_spike_hold_enabled": {
+        "name": "Ladung bei kurzen Lastspitzen halten"
+      },
+      "discharge_floor_enabled": {
+        "name": "Keine Entladung unter 50 W"
       }
     },
     "sensor": {

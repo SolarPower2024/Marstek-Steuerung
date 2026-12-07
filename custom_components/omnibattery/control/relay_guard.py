@@ -38,6 +38,15 @@ Specification gaps and decisions:
   are cleared by ``reset_daily()`` (called by the owner at midnight).
 * ``last_switch`` is the ``now`` value of the last switch (monotonic seconds),
   or None; the caller may convert it to a wall-clock time for display.
+* Fork 2.0, each off unless the caller passes it (own switch each):
+  - ``stale_strict``: a safety recalculation without a new meter sample may
+    not engage from idle or flip the direction (reason ``stale_block``, state
+    untouched, counted in ``stale_blocked_today``). It used to pass unchecked,
+    so a timer cycle re-engaged a 30 W discharge while ``min_off`` ran.
+    Shut-offs and continuing pass; the peak bypass still wins.
+  - ``error_persist_s`` > 0: a large error counts for the error bypass only
+    after it has stood for that long. ``error_debounced_today`` counts the
+    episodes in which a large error was held back at least once.
 """
 from __future__ import annotations
 
@@ -80,6 +89,10 @@ class RelayGuard:
         self._in_block = False
         self._reason = "pass"
         self._until: float | None = None
+        self._large_since: float | None = None  # FORK 2.0: error debounce
+        self._debounce_counted = False
+        self._error_debounced_today = 0
+        self._stale_blocked_today = 0
 
     def configure(self, *, enabled: bool, min_off_s: float,
                   direction_lock_s: float, engage_margin_w: float,
@@ -94,6 +107,8 @@ class RelayGuard:
     def reset_daily(self) -> None:
         self._switches_today = 0
         self._blocked_today = 0
+        self._error_debounced_today = 0
+        self._stale_blocked_today = 0
 
     def observe(self, commanded_power: float, now: float) -> None:
         """Track state changes of the command actually sent (once per cycle)."""
@@ -131,16 +146,19 @@ class RelayGuard:
 
     def filter(self, requested: float, error: float, *, previous_power: float,
                min_charge_w: float, min_discharge_w: float, peak_bypass: bool,
-               stale_recalc: bool, now: float) -> GuardDecision:
+               stale_recalc: bool, now: float, stale_strict: bool = False,
+               error_persist_s: float = 0.0) -> GuardDecision:
         if not self._enabled:
             return self._result(requested, "disabled")
+        req, prev = _sign(requested), _sign(previous_power)
         if stale_recalc:
+            if stale_strict and not peak_bypass and req != 0 and req != prev:
+                self._stale_blocked_today += 1
+                return GuardDecision(0.0, "stale_block", 0.0)
             return GuardDecision(requested, "pass", 0.0)
         if peak_bypass:
             return self._result(requested, "bypass_peak")
-        large_error = (self._bypass_error_w > 0
-                       and abs(error) >= self._bypass_error_w)
-        req, prev = _sign(requested), _sign(previous_power)
+        large_error = self._large_error(error, now, error_persist_s)
         if req == 0 or req == prev:
             return self._result(requested,
                                 "bypass_error" if large_error else "pass")
@@ -177,6 +195,22 @@ class RelayGuard:
                 return self._result(0.0, "engage_threshold")
         return self._result(requested, "pass")
 
+    def _large_error(self, error: float, now: float, persist_s: float) -> bool:
+        """``|error| >= bypass_error_w``, and with ``persist_s`` > 0 for that long."""
+        raw = self._bypass_error_w > 0 and abs(error) >= self._bypass_error_w
+        if not raw:
+            self._large_since = None
+            self._debounce_counted = False
+            return False
+        if self._large_since is None:
+            self._large_since = now
+        if persist_s <= 0 or now - self._large_since >= persist_s:
+            return True
+        if not self._debounce_counted:
+            self._debounce_counted = True
+            self._error_debounced_today += 1
+        return False
+
     def status(self, now: float) -> dict:
         remaining = 0.0
         if self._reason in _BLOCK_REASONS and self._until is not None:
@@ -190,4 +224,6 @@ class RelayGuard:
             "blocked_today": self._blocked_today,
             "throttled": self._budget > 0 and count >= self._budget,
             "last_switch": self._last_switch,
+            "error_debounced_today": self._error_debounced_today,
+            "stale_blocked_today": self._stale_blocked_today,
         }
