@@ -339,6 +339,9 @@ class ChargePrioritySelect(_BatteryNameSelect):
     Left automatic, the battery needing the most hours at full power goes first.
     """
 
+    # #990: the live order and its hours change through the day.
+    _unrecorded_attributes = frozenset({"order", "hours_to_full"})
+
     _conf_key = CONF_CHARGE_PRIORITY
     _default = DEFAULT_CHARGE_PRIORITY
     _attr_translation_key = "charge_priority"

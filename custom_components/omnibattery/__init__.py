@@ -832,6 +832,7 @@ class ChargeDischargeController:
         self._capacity_protection_soc_latched = False
         # FORK: full-charge obligation (docs/fork/09-vollladungs-pflicht.md)
         self._read_full_charge_due_config(config_entry.data)
+        self._read_fork_flags(config_entry.data)  # FORK: 2.0 flags (window, relay fixes)
         self.capacity_protection_limit = config_entry.data.get(CONF_CAPACITY_PROTECTION_LIMIT, DEFAULT_CAPACITY_PROTECTION_LIMIT)
         self._capacity_protection_active = False  # True while either peak-shaving mode intervenes
         self._excluded_included_adjustment = 0.0  # Tracks excluded device adjustment for included_in_consumption devices
@@ -1491,7 +1492,12 @@ class ChargeDischargeController:
         view, hass = getattr(self, "_grid_view", None), getattr(self, "hass", None)
         if view is None or hass is None:
             return self.capacity_protection_limit
-        return view.peak_limit(hass.states, self.capacity_protection_limit, dt_util.utcnow())
+        now = dt_util.utcnow()
+        limit = view.peak_limit(hass.states, self.capacity_protection_limit, now)
+        if getattr(self, _fork_const.CONF_PEAK_WINDOW_15MIN_ENABLED, False):
+            # FORK: 15-minute window (upstream #506 step 4), real meter only.
+            limit = view.window_limit(limit, now)
+        return limit
 
     def _peak_review_pending(self, physical: float | None) -> bool:
         """True if a new real-meter sample needs peak shaving to re-run P/D.
@@ -1533,6 +1539,13 @@ class ChargeDischargeController:
     def get_relay_guard_status(self) -> dict:
         # FORK: relay guard (docs/fork/02-architektur.md)
         status = self._relay_guard.status(time.monotonic())
+        # FORK 2.0: counters of the relay fixes and which of them are on
+        status["charge_spike_holds_today"] = getattr(self, "_spike_holds_today", 0)
+        status["discharge_floor_today"] = getattr(self, "_discharge_floor_today", 0)
+        status["fixes"] = sorted(
+            key for key in _fork_const.FORK_FLAG_DEFAULTS
+            if key != _fork_const.CONF_PEAK_WINDOW_15MIN_ENABLED and getattr(self, key, False)
+        )
         if status["last_switch"] is not None:
             age = time.monotonic() - status["last_switch"]
             status["last_switch"] = dt_util.utcnow() - timedelta(seconds=age)
@@ -1624,6 +1637,7 @@ class ChargeDischargeController:
         self.capacity_protection_soc_threshold = self.config_entry.data.get(CONF_CAPACITY_PROTECTION_SOC_THRESHOLD, DEFAULT_CAPACITY_PROTECTION_SOC)
         self.capacity_protection_soc_hysteresis = _fork_const.capacity_protection_soc_hysteresis(self.config_entry.data)  # FORK
         self._read_full_charge_due_config(self.config_entry.data)  # FORK
+        self._read_fork_flags(self.config_entry.data)  # FORK: 2.0 flags
         self.capacity_protection_limit = self.config_entry.data.get(CONF_CAPACITY_PROTECTION_LIMIT, DEFAULT_CAPACITY_PROTECTION_LIMIT)
 
         _LOGGER.info(
@@ -2989,6 +3003,7 @@ class ChargeDischargeController:
         """Apply peak-shaving override and return the effective target and sensor value."""
         # FORK: re-decided every cycle; only "conserving" and "charging" set it.
         self._capacity_protection_block_discharge = False
+        self._cp_spike_stop_request = False  # FORK 2.0 (J): set by "conserving"
         if not self.capacity_protection_enabled:
             self._capacity_protection_soc_latched = False  # FORK: SOC hysteresis
             self.remove_setpoint_override("capacity_protection")
@@ -2999,6 +3014,11 @@ class ChargeDischargeController:
             self._capacity_protection_status["excluded_devices_enabled"] = (
                 self.capacity_protection_excluded_devices
             )
+            self._capacity_protection_status.update(  # FORK: upstream #506 diagnostics
+                {"cap_requested_w": 0, "cap_delivered_w": 0}
+            )
+            self._cap_shortfall_since = None
+            self._cap_shortfall_warned = False
             return self.compute_active_target(), sensor_actual
 
         # Stale SOC from a battery that cannot answer stays in ``data`` and
@@ -3106,7 +3126,23 @@ class ChargeDischargeController:
                 peak_exit_hold = False
                 if self.previous_power != 0:
                     peak_exit_hold = ChargeDischargeController._peak_exit_hold_active(self)  # FORK: review 2/7
-                    if not peak_exit_hold:
+                    # FORK 2.0 (J): a running charge rides out a short spike at
+                    # minimum power instead of being force-idled.
+                    spike = ChargeDischargeController._is_load_spike(
+                        self, estimated_house_load - original_target
+                    )
+                    self._cp_spike_stop_request = spike
+                    spike_hold = (
+                        not peak_exit_hold
+                        and ChargeDischargeController._charge_spike_hold_active(self, spike)
+                    )
+                    if spike_hold:
+                        # The PD must see the spike to step the charge down; with
+                        # target = actual the cycle ends in the deadband and the
+                        # full charge would keep running from the grid.
+                        self.remove_setpoint_override("capacity_protection")
+                        active_target = self.compute_active_target()
+                    elif not peak_exit_hold:
                         self._capacity_protection_force_idle = True
                 # FORK: target = actual gives err 0, but the D-term and the minimum
                 # power can still turn a few watts into a 30 W discharge. The peak
@@ -3209,6 +3245,15 @@ class ChargeDischargeController:
             + (getattr(self, "capacity_protection_soc_hysteresis", 0) or 0)
         )
         self._capacity_protection_status["peak_limit"] = limit
+        ChargeDischargeController._update_peak_cap_diagnostics(  # FORK: upstream #506 diagnostics
+            self, estimated_house_load, limit, battery_power
+        )
+        view = getattr(self, "_grid_view", None)
+        if view is not None:  # FORK: 15-minute window status (upstream #506 step 4)
+            self._capacity_protection_status.update(view.window_status())
+            self._capacity_protection_status["window_enabled"] = bool(
+                getattr(self, _fork_const.CONF_PEAK_WINDOW_15MIN_ENABLED, False)
+            )
         self._capacity_protection_status["grid_source"] = (  # FORK: grid view (docs/fork/02-architektur.md)
             "physical" if physical_actual is not None else "control"
         )
@@ -3216,6 +3261,39 @@ class ChargeDischargeController:
             self.capacity_protection_excluded_devices
         )
         return active_target, sensor_actual
+
+    def _update_peak_cap_diagnostics(
+        self, estimated_house_load: float, limit: float, battery_power: float
+    ) -> None:
+        """FORK: what the battery must deliver to keep the meter under the peak
+        limit, what it delivers, and one warning per episode in which the meter
+        stays above the limit for 30 s (ported from upstream #506).
+
+        Best effort and read-only: a peak bigger than the battery, or a battery a
+        physical limit, the SOC reserve or a guard holds back, goes through.
+        """
+        requested = max(0.0, float(estimated_house_load) - float(limit)) if limit > 0 else 0.0
+        delivered = max(0.0, -float(battery_power or 0.0))
+        shortfall = requested - delivered
+        self._capacity_protection_status.update({
+            "cap_requested_w": round(requested),
+            "cap_delivered_w": round(delivered),
+        })
+        if shortfall > max(100.0, float(getattr(self, "deadband", 0) or 0)):
+            since = getattr(self, "_cap_shortfall_since", None)
+            now = time.monotonic()
+            if since is None:
+                self._cap_shortfall_since = now
+            elif now - since >= 30 and not getattr(self, "_cap_shortfall_warned", False):
+                self._cap_shortfall_warned = True
+                _LOGGER.warning(
+                    "Peak limit: could not keep the grid import under %.0fW "
+                    "(the battery had to deliver %.0fW, it delivered %.0fW)",
+                    limit, requested, delivered,
+                )
+        elif shortfall <= 0:
+            self._cap_shortfall_since = None
+            self._cap_shortfall_warned = False
 
     def _apply_icp_excluded_protection(
         self, sensor_filtered: float, sensor_actual: float, active_target: float
@@ -3254,6 +3332,84 @@ class ChargeDischargeController:
 
         return sensor_actual
 
+    def _charge_spike_hold_active(self, wants_stop: bool) -> bool:
+        """FORK 2.0 (J): True while a running charge is held through a spike.
+
+        Arms when a charge is running (``previous_power`` > 0) and this cycle
+        wants to stop it. Holds for at most CHARGE_SPIKE_HOLD_S; after that the
+        stop goes through and the hold re-arms only once the charge was not
+        asked to stop for a cycle. Off unless the switch is on. Never during
+        peak shaving (that needs the discharge).
+        """
+        c = _fork_const
+        if (
+            not getattr(self, c.CONF_CHARGE_SPIKE_HOLD_ENABLED, False)
+            or (self.previous_power or 0) <= 0
+            or not wants_stop
+            or self._capacity_protection_status.get("action") == "shaving"
+        ):
+            self._spike_hold_since = None
+            self._spike_hold_spent = False
+            return False
+        if getattr(self, "_spike_hold_spent", False):
+            return False
+        now = time.monotonic()
+        since = getattr(self, "_spike_hold_since", None)
+        if since is None:
+            self._spike_hold_since = since = now
+            self._spike_holds_today = getattr(self, "_spike_holds_today", 0) + 1
+        if now - since < c.CHARGE_SPIKE_HOLD_S:
+            return True
+        self._spike_hold_since = None
+        self._spike_hold_spent = True
+        return False
+
+    def _is_load_spike(self, import_w) -> bool:
+        """FORK 2.0 (J): an import step large enough to be a load spike, not
+        the slow end of a solar surplus (that one the relay dwell handles)."""
+        return import_w > max(
+            _fork_const.CHARGE_SPIKE_MIN_W, 3.0 * float(getattr(self, "deadband", 0) or 0)
+        )
+
+    def _apply_charge_spike_hold(self, new_power, error):
+        """FORK 2.0 (J): keep a running charge at minimum power while a short
+        load spike (import, ``error`` > 0) asks to stop or flip it."""
+        wants_stop = (
+            (new_power <= 0 and ChargeDischargeController._is_load_spike(self, error))
+            or getattr(self, "_cp_spike_stop_request", False)
+        )
+        if not ChargeDischargeController._charge_spike_hold_active(self, wants_stop):
+            return new_power
+        hold = min(float(self.min_charge_power or 0) or RELAY_COOLDOWN_HOLD_POWER,
+                   float(self.previous_power))
+        if new_power != hold:
+            _LOGGER.debug("Charge spike hold: %.0fW -> %.0fW (error %.0fW)", new_power, hold, error)
+        return hold
+
+    def _apply_discharge_floor(self, new_power, error=None):
+        """FORK 2.0: no discharge below DISCHARGE_FLOOR_W (the battery does not
+        deliver it stably and flips bypass/discharge): raised to the floor when
+        the demand is there, else 0."""
+        c = _fork_const
+        if (
+            getattr(self, c.CONF_DISCHARGE_FLOOR_ENABLED, False)
+            and new_power < 0
+            and -new_power < c.DISCHARGE_FLOOR_W
+            and self._capacity_protection_status.get("action") != "shaving"
+        ):
+            if not getattr(self, "_floor_in_episode", False):
+                self._floor_in_episode = True
+                self._discharge_floor_today = getattr(self, "_discharge_floor_today", 0) + 1
+            # Same rule as the minimum power stage: engage AT the floor when the
+            # demand is big enough that the overshoot lands in the deadband,
+            # else idle. Zeroing alone would restart the incremental PD from 0
+            # every cycle and leave demand up to ~floor/Kp uncovered.
+            if error is not None and error >= c.DISCHARGE_FLOOR_W - float(getattr(self, "deadband", 0) or 0):
+                return -c.DISCHARGE_FLOOR_W
+            return 0
+        self._floor_in_episode = False
+        return new_power
+
     def _apply_capacity_protection_discharge_block(self, new_power):
         """FORK: below the SOC threshold capacity protection allows a discharge
         only for shaving (incl. the peak exit hold and ICP excluded-device
@@ -3272,6 +3428,11 @@ class ChargeDischargeController:
             cycle_trace.put(self, p_cp=0.0)
             return 0
         return new_power
+
+    def _read_fork_flags(self, data) -> None:
+        """FORK: plain on/off flags of 2.0, each its own switch (default off)."""
+        for key, default in _fork_const.FORK_FLAG_DEFAULTS.items():
+            setattr(self, key, bool(data.get(key, default)))
 
     def _read_full_charge_due_config(self, data) -> None:
         """FORK: read the full-charge obligation switch and interval."""
@@ -3894,6 +4055,9 @@ class ChargeDischargeController:
                         direction="charge",
                     )
             if skip_write:
+                # The battery already sits at the commanded set-points: the link
+                # works, so a spell opened by a write glitch ends here (#945).
+                self._non_responsive.record_write_ok(coordinator)
                 # Polled set-points match the commanded values exactly — this is
                 # the deferred settled verification a tolerance-only ACK left
                 # pending (see the readback branch below).
@@ -3948,6 +4112,10 @@ class ChargeDischargeController:
                         coordinator.name, attempt + 1, last_fail_reason
                     )
                 continue
+
+            # The write went through: a spell that only comms failures opened
+            # ends here, whatever power was commanded (#945).
+            self._non_responsive.record_write_ok(coordinator)
 
             # Write-only cycle: no readback this cycle, so no ACK check or
             # non-delivery detection. The write itself succeeded.
@@ -4758,6 +4926,8 @@ class ChargeDischargeController:
             if (day := dt_util.now().date()) != self._relay_guard_day:
                 self._relay_guard_day = day
                 guard.reset_daily()
+                self._spike_holds_today = 0  # FORK 2.0
+                self._discharge_floor_today = 0
         if getattr(self, "_unloading", False):
             return
         # No-PD command delay (debounce): on a sensor event, defer the cycle by
@@ -6606,6 +6776,11 @@ class ChargeDischargeController:
         # undid the block once (21.11.2026 11:14:58: p_cp=0 -> p_dwell=-30). Re-apply
         # it after the dwell; the relay guard passes a request for 0 unchanged.
         new_power = ChargeDischargeController._apply_capacity_protection_discharge_block(self, new_power)
+        # FORK 2.0: hold a running charge through a short load spike (J), then
+        # no discharge below the floor. Own switch each, default off.
+        new_power = ChargeDischargeController._apply_charge_spike_hold(self, new_power, error)
+        new_power = ChargeDischargeController._apply_discharge_floor(self, new_power, error)
+        cycle_trace.put(self, p_fix=new_power)
         # FORK: relay guard (docs/fork/02-architektur.md)
         guard = getattr(self, "_relay_guard", None)
         if guard is not None:
@@ -6614,6 +6789,13 @@ class ChargeDischargeController:
                 min_charge_w=self.min_charge_power, min_discharge_w=self.min_discharge_power,
                 peak_bypass=ChargeDischargeController._guard_peak_bypass(self),  # FORK: review 2/9
                 stale_recalc=stale_safety_recalc, now=time.monotonic(),
+                # FORK 2.0: relay fixes from the field analysis, own switch each
+                stale_strict=getattr(self, _fork_const.CONF_RG_STALE_STRICT_ENABLED, False),
+                error_persist_s=(
+                    _fork_const.RG_ERROR_PERSIST_S
+                    if getattr(self, _fork_const.CONF_RG_ERROR_DEBOUNCE_ENABLED, False)
+                    else 0.0
+                ),
             )
             if decision.power != new_power:
                 _LOGGER.debug("Relay guard: %s, %.0fW -> %.0fW (remaining %.0fs)",

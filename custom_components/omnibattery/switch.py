@@ -28,6 +28,11 @@ from .const import (
     CONF_PANEL_MINIMAL_OVERVIEW,
     DEFAULT_PANEL_MINIMAL_OVERVIEW,
     CONF_FULL_CHARGE_DUE_ENABLED,
+    CONF_PEAK_WINDOW_15MIN_ENABLED,
+    CONF_RG_STALE_STRICT_ENABLED,
+    CONF_RG_ERROR_DEBOUNCE_ENABLED,
+    CONF_CHARGE_SPIKE_HOLD_ENABLED,
+    CONF_DISCHARGE_FLOOR_ENABLED,
     CONF_EGT_PHASE_LIMIT_ENABLED,
     CONF_EGT_PV_FORECAST_ENABLED,
     DEFAULT_FULL_CHARGE_DUE_ENABLED,
@@ -77,6 +82,10 @@ async def async_setup_entry(
         # FORK: relay guard master switch and reduced panel overview (always present).
         entities.append(PdRelayGuardSwitch(hass, entry, controller))
         entities.append(PanelMinimalOverviewSwitch(hass, entry, controller))
+        # FORK 2.0: relay fixes from the field analysis, own switch each (default off).
+        for cls in (RelayGuardStaleStrictSwitch, RelayGuardErrorDebounceSwitch,
+                    ChargeSpikeHoldSwitch, DischargeFloorSwitch):
+            entities.append(cls(hass, entry, controller))
         if entry.data.get(CONF_OFFGRID_POWER_SENSOR):
             entities.append(OffgridModeSwitch(hass, entry, controller))
         # Only meaningful with more than one battery; the count is structural, so
@@ -96,6 +105,8 @@ async def async_setup_entry(
         entities.append(CapacityProtectionExcludedDevicesSwitch(hass, entry, controller))
         # FORK: full-charge obligation works through capacity protection.
         entities.append(FullChargeDueSwitch(hass, entry, controller))
+        # FORK 2.0: 15-minute window for the peak limit (upstream #506 step 4).
+        entities.append(PeakWindow15minSwitch(hass, entry, controller))
 
     # FORK: EEG grid target switches (docs/fork/10-eeg-netzvorgabe.md)
     if controller and getattr(controller, "_eeg_grid_target", None) is not None:
@@ -1239,6 +1250,11 @@ class PrimaryFeedforwardSwitch(SwitchEntity):
     more, and every downstream blocker still has the last word. Off by default.
     """
 
+    # #990: live watts, rewritten every control cycle.
+    _unrecorded_attributes = frozenset(
+        {"uncovered_load_w", "residual_demand_w", "feedforward_w"}
+    )
+
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, controller) -> None:
         """Initialize the primary-feedforward switch."""
         self.hass = hass
@@ -1484,6 +1500,52 @@ class FullChargeDueSwitch(_ForkConfigFlagSwitch):
     _default = DEFAULT_FULL_CHARGE_DUE_ENABLED
     _icon = "mdi:battery-lock"
     _label = "Full charge obligation"
+
+
+class PeakWindow15minSwitch(_ForkConfigFlagSwitch):
+    """FORK 2.0: the peak limit applies to each quarter hour's mean import on
+    the real grid meter (upstream #506 step 4). Default off."""
+
+    _conf_key = CONF_PEAK_WINDOW_15MIN_ENABLED
+    _default = False
+    _icon = "mdi:timer-sand"
+    _label = "Peak limit as 15-min mean"
+
+
+class RelayGuardStaleStrictSwitch(_ForkConfigFlagSwitch):
+    """FORK 2.0: a timer cycle without a new meter sample may not engage from
+    idle or flip direction (relay guard counter ``stale_blocked_today``)."""
+
+    _conf_key = CONF_RG_STALE_STRICT_ENABLED
+    _icon = "mdi:timer-lock-outline"
+    _label = "Relay guard: no engage on timer cycle"
+
+
+class RelayGuardErrorDebounceSwitch(_ForkConfigFlagSwitch):
+    """FORK 2.0: a large control error bypasses the relay guard only after it
+    has stood for 15 s (counter ``error_debounced_today``)."""
+
+    _conf_key = CONF_RG_ERROR_DEBOUNCE_ENABLED
+    _icon = "mdi:timer-alert-outline"
+    _label = "Relay guard: large error only after 15 s"
+
+
+class ChargeSpikeHoldSwitch(_ForkConfigFlagSwitch):
+    """FORK 2.0: a running charge is held at minimum power for up to 30 s
+    through a short load spike (counter ``charge_spike_holds_today``)."""
+
+    _conf_key = CONF_CHARGE_SPIKE_HOLD_ENABLED
+    _icon = "mdi:battery-arrow-up-outline"
+    _label = "Hold charge through short load spikes"
+
+
+class DischargeFloorSwitch(_ForkConfigFlagSwitch):
+    """FORK 2.0: discharge commands below 50 W are sent as 0, except for peak
+    shaving (counter ``discharge_floor_today``)."""
+
+    _conf_key = CONF_DISCHARGE_FLOOR_ENABLED
+    _icon = "mdi:battery-minus-outline"
+    _label = "No discharge below 50 W"
 
 
 class OffgridModeSwitch(SwitchEntity):

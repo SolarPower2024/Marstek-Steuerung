@@ -1,0 +1,47 @@
+# Version 2.0.0 des Forks
+
+## Einordnung
+
+Upstream hat mit 2.0.0 vor allem einen neuen Preis-Planer, neue Marken und eine umgebaute Treiberstruktur geliefert. Der Fork enthält diese Teile nicht (seit 1.6.1.1 entfernt). Ein Merge von upstream 2.0.0 hätte rund 200 Konflikte erzeugt und den Cleanup rückgängig gemacht. Deshalb ist der Fork ab 2.0.0 eine eigenständige Linie; upstream dient nur noch als Quelle einzelner Fixes, die nachgebaut oder per Cherry-Pick übernommen werden.
+
+Die Config-Entry-Version bleibt **16**. Upstream ist bei 22; die Schritte 17–22 löschen u. a. `capacity_protection_limit`. Eigene Migrationen dürfen deshalb nie die Nummern 17–22 belegen. Ein Wechsel auf das Original 2.x geht nur mit Home-Assistant-Backup und verliert alle Fork-Funktionen.
+
+## Übernommen aus upstream 2.0.0
+
+| Upstream | Im Fork |
+|---|---|
+| #945 Schreibbefehl beendet Kommunikations-Störung | 1:1 (`non_responsive_tracker.record_write_ok`) |
+| #990 Attribute nicht in die Historie | angepasst: Analyse-relevante Attribute (Kapazitätsschutz-Block, Fork-Diagnosesensoren) bleiben erhalten |
+| #506 15-Minuten-Fenster | in GridView, auf dem realen Netzzähler, Schalter `peak_window_15min_enabled` |
+| #506 Diagnose angefordert/geliefert, 30-s-Warnung | im Peak-Status des Kapazitätsschutzes |
+
+Nicht übernommen: „Maximum Grid Import“ als Ersatz des Peak-Limits (GridView mit Limit aus Entität bleibt), der neu geschriebene Kapazitätsschutz (die Fork-Fixes I/K/L/M fehlen dort), Preis-Planer, Benachrichtigungen, neue Marken, Treiber-Registry, Panel-Umbau.
+
+## 15-Minuten-Fenster
+
+- Voraussetzung: realer Netzsensor in GridView, idealerweise der Abrechnungszähler.
+- `GridView.read_physical` summiert den Bezug: der vorige Wert gilt bis zum nächsten Sample. Export zählt als 0.
+- Ein Viertel ist vertrauenswürdig, wenn das erste Sample darin einem lebenden Sample innerhalb von 30 s folgt. Ein unbrauchbarer Wert, eine Lücke über 30 s oder ein Neustart machen das laufende Viertel unzuverlässig.
+- Mit Schalter und gültigem Viertel ersetzt `window_cap_w(limit, …)` das Limit: `(limit × 900 s − bisheriger Bezug) / Restzeit`, in den ersten und letzten 30 s höchstens das Limit.
+- Viertel werden in UTC gezählt; bei Zeitzonen mit ganzen oder halben Stunden Versatz stimmen sie mit den lokalen Vierteln überein.
+
+## Relais-Fixes
+
+Jeder Fix hat einen eigenen Schalter (Standard aus) und einen Tageszähler im Sensor „Relais-Schutz“. Das Attribut `fixes` listet die eingeschalteten. Rückbau: Schalter aus, das Verhalten ist dann wie in 1.6.1.4.
+
+| Schalter | Wirkung | Zähler |
+|---|---|---|
+| `relay_guard_stale_strict_enabled` | Timer-Zyklus ohne neuen Zählerwert: kein Einschalten aus dem Stillstand, kein Richtungswechsel. Abschalten und Weiterlaufen bleiben erlaubt, Peak-Bypass geht vor. | `stale_blocked_today` |
+| `relay_guard_error_debounce_enabled` | `|error| ≥ pd_guard_bypass_error` zählt erst nach 15 s ununterbrochenem Anstehen als Bypass-Grund. Liegt zwischen zwei bewerteten Zyklen mehr als 15 s (Totband, Timer-Zyklus, Zwangs-Idle), beginnt die Wartezeit neu. | `error_debounced_today` (Episoden) |
+| `charge_spike_hold_enabled` | Laufende Ladung, die wegen einer Bezugsspitze (Sprung > max(200 W, 3× Totband)) stoppen oder kippen soll, bleibt bis 30 s auf Mindestladeleistung. Im Kapazitätsschutz „conserving“ entfällt dann das Zwangs-Idle und der Regler sieht das normale Ziel, damit er die Ladung auf die Mindestleistung herunterfährt. Danach geht der Stopp durch; neu scharf erst, wenn die Ladung wieder normal läuft. Nie bei Peak Shaving. | `charge_spike_holds_today` |
+| `discharge_floor_enabled` | Kein Entladebefehl unter 50 W (außer Peak Shaving): bei Fehler ≥ 50 W − Totband wird mit 50 W entladen, sonst 0. Reines Nullsetzen würde den inkrementellen Regler jedes Mal bei 0 neu starten und Bedarf bis etwa 50 W / Kp ungedeckt lassen. | `discharge_floor_today` (Episoden) |
+
+Reihenfolge im Regelzyklus: … Mindestleistung → Relais-Nachlauf → Kapazitätsschutz-Entladesperre → **Spitzen-Halt** → **Entlade-Untergrenze** → Relais-Schutz (mit **Timer-Zyklus-Sperre** und **Fehler-Entprellung**) → Betriebssperren. Im Trace erscheint der Wert nach den beiden neuen Stufen als `p_fix`, eine Timer-Zyklus-Sperre als `rg=stale_block`.
+
+## Konstanten
+
+`RG_ERROR_PERSIST_S = 15`, `CHARGE_SPIKE_HOLD_S = 30`, `CHARGE_SPIKE_MIN_W = 200`, `DISCHARGE_FLOOR_W = 50` in `const/integration_const.py`.
+
+## Tests
+
+`tests/test_peak_window_15min.py`, `tests/test_peak_cap_diagnostics.py`, `tests/test_relay_fixes_2_0.py`, `tests/test_comm_glitch_spell.py`, `tests/test_unrecorded_attributes.py`.
