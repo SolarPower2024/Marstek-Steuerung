@@ -2999,6 +2999,11 @@ class ChargeDischargeController:
             self._capacity_protection_status["excluded_devices_enabled"] = (
                 self.capacity_protection_excluded_devices
             )
+            self._capacity_protection_status.update(  # FORK: upstream #506 diagnostics
+                {"cap_requested_w": 0, "cap_delivered_w": 0}
+            )
+            self._cap_shortfall_since = None
+            self._cap_shortfall_warned = False
             return self.compute_active_target(), sensor_actual
 
         # Stale SOC from a battery that cannot answer stays in ``data`` and
@@ -3209,6 +3214,9 @@ class ChargeDischargeController:
             + (getattr(self, "capacity_protection_soc_hysteresis", 0) or 0)
         )
         self._capacity_protection_status["peak_limit"] = limit
+        ChargeDischargeController._update_peak_cap_diagnostics(  # FORK: upstream #506 diagnostics
+            self, estimated_house_load, limit, battery_power
+        )
         self._capacity_protection_status["grid_source"] = (  # FORK: grid view (docs/fork/02-architektur.md)
             "physical" if physical_actual is not None else "control"
         )
@@ -3216,6 +3224,39 @@ class ChargeDischargeController:
             self.capacity_protection_excluded_devices
         )
         return active_target, sensor_actual
+
+    def _update_peak_cap_diagnostics(
+        self, estimated_house_load: float, limit: float, battery_power: float
+    ) -> None:
+        """FORK: what the battery must deliver to keep the meter under the peak
+        limit, what it delivers, and one warning per episode in which the meter
+        stays above the limit for 30 s (ported from upstream #506).
+
+        Best effort and read-only: a peak bigger than the battery, or a battery a
+        physical limit, the SOC reserve or a guard holds back, goes through.
+        """
+        requested = max(0.0, float(estimated_house_load) - float(limit)) if limit > 0 else 0.0
+        delivered = max(0.0, -float(battery_power or 0.0))
+        shortfall = requested - delivered
+        self._capacity_protection_status.update({
+            "cap_requested_w": round(requested),
+            "cap_delivered_w": round(delivered),
+        })
+        if shortfall > max(100.0, float(getattr(self, "deadband", 0) or 0)):
+            since = getattr(self, "_cap_shortfall_since", None)
+            now = time.monotonic()
+            if since is None:
+                self._cap_shortfall_since = now
+            elif now - since >= 30 and not getattr(self, "_cap_shortfall_warned", False):
+                self._cap_shortfall_warned = True
+                _LOGGER.warning(
+                    "Peak limit: could not keep the grid import under %.0fW "
+                    "(the battery had to deliver %.0fW, it delivered %.0fW)",
+                    limit, requested, delivered,
+                )
+        elif shortfall <= 0:
+            self._cap_shortfall_since = None
+            self._cap_shortfall_warned = False
 
     def _apply_icp_excluded_protection(
         self, sensor_filtered: float, sensor_actual: float, active_target: float
