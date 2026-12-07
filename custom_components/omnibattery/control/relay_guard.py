@@ -90,6 +90,7 @@ class RelayGuard:
         self._reason = "pass"
         self._until: float | None = None
         self._large_since: float | None = None  # FORK 2.0: error debounce
+        self._large_seen: float | None = None  # last judged cycle
         self._debounce_counted = False
         self._error_debounced_today = 0
         self._stale_blocked_today = 0
@@ -198,6 +199,12 @@ class RelayGuard:
     def _large_error(self, error: float, now: float, persist_s: float) -> bool:
         """``|error| >= bypass_error_w``, and with ``persist_s`` > 0 for that long."""
         raw = self._bypass_error_w > 0 and abs(error) >= self._bypass_error_w
+        last, self._large_seen = getattr(self, "_large_seen", None), now
+        if last is not None and persist_s > 0 and now - last > persist_s:
+            # No judged cycle for longer than the persistence (deadband exits,
+            # stale or forced-idle cycles): what stood before is not proof.
+            self._large_since = None
+            self._debounce_counted = False
         if not raw:
             self._large_since = None
             self._debounce_counted = False

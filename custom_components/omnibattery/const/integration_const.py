@@ -517,7 +517,8 @@ CONF_CHARGE_SPIKE_HOLD_ENABLED = "charge_spike_hold_enabled"
 CONF_DISCHARGE_FLOOR_ENABLED = "discharge_floor_enabled"
 RG_ERROR_PERSIST_S = 15.0  # a large error must stand this long to bypass the guard
 CHARGE_SPIKE_HOLD_S = 30.0  # a running charge is held at minimum through a spike this long
-DISCHARGE_FLOOR_W = 50.0  # discharge commands below this are sent as 0
+CHARGE_SPIKE_MIN_W = 200.0  # import step (or 3x deadband) that counts as a load spike
+DISCHARGE_FLOOR_W = 50.0  # no discharge command below this (raised or 0)
 FORK_FLAG_DEFAULTS = {
     CONF_PEAK_WINDOW_15MIN_ENABLED: False,
     CONF_RG_STALE_STRICT_ENABLED: False,

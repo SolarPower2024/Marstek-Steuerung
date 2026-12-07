@@ -32,15 +32,15 @@ Jeder Fix hat einen eigenen Schalter (Standard aus) und einen Tageszähler im Se
 | Schalter | Wirkung | Zähler |
 |---|---|---|
 | `relay_guard_stale_strict_enabled` | Timer-Zyklus ohne neuen Zählerwert: kein Einschalten aus dem Stillstand, kein Richtungswechsel. Abschalten und Weiterlaufen bleiben erlaubt, Peak-Bypass geht vor. | `stale_blocked_today` |
-| `relay_guard_error_debounce_enabled` | `|error| ≥ pd_guard_bypass_error` zählt erst nach 15 s ununterbrochenem Anstehen als Bypass-Grund. | `error_debounced_today` (Episoden) |
-| `charge_spike_hold_enabled` | Laufende Ladung, die wegen Bezugsspitze stoppen oder kippen soll (auch Kapazitätsschutz „conserving“), bleibt bis 30 s auf Mindestladeleistung. Danach geht der Stopp durch; neu scharf erst, wenn die Ladung wieder normal läuft. Nie bei Peak Shaving. | `charge_spike_holds_today` |
-| `discharge_floor_enabled` | Entladebefehle unter 50 W werden 0 (außer Peak Shaving). | `discharge_floor_today` (Episoden) |
+| `relay_guard_error_debounce_enabled` | `|error| ≥ pd_guard_bypass_error` zählt erst nach 15 s ununterbrochenem Anstehen als Bypass-Grund. Liegt zwischen zwei bewerteten Zyklen mehr als 15 s (Totband, Timer-Zyklus, Zwangs-Idle), beginnt die Wartezeit neu. | `error_debounced_today` (Episoden) |
+| `charge_spike_hold_enabled` | Laufende Ladung, die wegen einer Bezugsspitze (Sprung > max(200 W, 3× Totband)) stoppen oder kippen soll, bleibt bis 30 s auf Mindestladeleistung. Im Kapazitätsschutz „conserving“ entfällt dann das Zwangs-Idle und der Regler sieht das normale Ziel, damit er die Ladung auf die Mindestleistung herunterfährt. Danach geht der Stopp durch; neu scharf erst, wenn die Ladung wieder normal läuft. Nie bei Peak Shaving. | `charge_spike_holds_today` |
+| `discharge_floor_enabled` | Kein Entladebefehl unter 50 W (außer Peak Shaving): bei Fehler ≥ 50 W − Totband wird mit 50 W entladen, sonst 0. Reines Nullsetzen würde den inkrementellen Regler jedes Mal bei 0 neu starten und Bedarf bis etwa 50 W / Kp ungedeckt lassen. | `discharge_floor_today` (Episoden) |
 
 Reihenfolge im Regelzyklus: … Mindestleistung → Relais-Nachlauf → Kapazitätsschutz-Entladesperre → **Spitzen-Halt** → **Entlade-Untergrenze** → Relais-Schutz (mit **Timer-Zyklus-Sperre** und **Fehler-Entprellung**) → Betriebssperren. Im Trace erscheint der Wert nach den beiden neuen Stufen als `p_fix`, eine Timer-Zyklus-Sperre als `rg=stale_block`.
 
 ## Konstanten
 
-`RG_ERROR_PERSIST_S = 15`, `CHARGE_SPIKE_HOLD_S = 30`, `DISCHARGE_FLOOR_W = 50` in `const/integration_const.py`.
+`RG_ERROR_PERSIST_S = 15`, `CHARGE_SPIKE_HOLD_S = 30`, `CHARGE_SPIKE_MIN_W = 200`, `DISCHARGE_FLOOR_W = 50` in `const/integration_const.py`.
 
 ## Tests
 

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 import custom_components.omnibattery as omni
 from custom_components.omnibattery import ChargeDischargeController as C
 from custom_components.omnibattery.const import (
@@ -206,3 +208,73 @@ def test_relay_guard_sensor_shows_the_counters():
     assert attrs["stale_blocked_today"] == 3
     assert attrs["charge_spike_holds_today"] == 5
     assert attrs["fixes"] == ["discharge_floor_enabled"]
+
+
+# --- review fixes -------------------------------------------------------------
+
+def test_floor_engages_at_the_floor_when_the_demand_is_there():
+    c = _ctrl(previous_power=0, deadband=40)
+    setattr(c, CONF_DISCHARGE_FLOOR_ENABLED, True)
+    c._capacity_protection_status["action"] = "idle"
+    # PD from idle asks -35 W for 100 W import: without the raise the demand
+    # would never be covered (incremental PD restarts from 0 every cycle).
+    assert C._apply_discharge_floor(c, -35, 100) == -50
+    assert C._apply_discharge_floor(c, -30, 5) == 0  # small demand stays idle
+
+
+def test_debounce_forgets_an_old_large_error_after_a_gap():
+    g = _guard(budget_per_hour=1)
+    g.observe(0, 0.0)
+    g.observe(200, 1.0)
+    g.observe(0, 2.0)
+    _filter(g, -300, 1500, 0, 100.0, error_persist_s=15)
+    # 60 s without a judged cycle (deadband exits), then a new spike:
+    assert _filter(g, -300, 1500, 0, 160.0, error_persist_s=15).reason == "budget"
+    assert _filter(g, -300, 1500, 0, 170.0, error_persist_s=15).reason == "budget"
+    assert _filter(g, -300, 1500, 0, 176.0, error_persist_s=15).reason == "bypass_error"
+
+
+def test_end_of_surplus_is_no_spike(monkeypatch):
+    _clock(monkeypatch)
+    c = _ctrl(deadband=40, **{CONF_CHARGE_SPIKE_HOLD_ENABLED: True})
+    assert C._apply_charge_spike_hold(c, 0, 80) == 0  # slow end of surplus
+    assert C._apply_charge_spike_hold(c, 0, 1300) == 30
+
+
+def test_cp_conserving_spike_keeps_charge_and_lets_the_pd_see_it(monkeypatch):
+    from .test_cp_chatter_fixes import _cp_controller
+
+    _clock(monkeypatch)
+    ctrl = _cp_controller(previous_power=300.0, ac_power=-300)
+    ctrl.deadband = 40
+    setattr(ctrl, CONF_CHARGE_SPIKE_HOLD_ENABLED, True)
+    # Spike: grid +1250 W while charging 300 W -> house ~1550 W.
+    target, _ = ctrl._apply_capacity_protection(1250.0, active_target=20.0)
+    assert ctrl._capacity_protection_status["action"] == "conserving"
+    assert ctrl._capacity_protection_force_idle is False
+    assert target == pytest.approx(20.0)  # normal target, not target = actual
+    assert ctrl._capacity_protection_block_discharge is True
+    # The PD then steps down / asks to discharge: blocked, held at minimum.
+    ctrl.min_charge_power = 30
+    assert C._apply_charge_spike_hold(ctrl, 0, 1230.0) == 30
+
+
+def test_cp_conserving_small_import_still_force_idles(monkeypatch):
+    from .test_cp_chatter_fixes import _cp_controller
+
+    _clock(monkeypatch)
+    ctrl = _cp_controller(previous_power=30.0, ac_power=-30)
+    ctrl.deadband = 40
+    setattr(ctrl, CONF_CHARGE_SPIKE_HOLD_ENABLED, True)
+    ctrl._apply_capacity_protection(59.0, active_target=20.0)
+    assert ctrl._capacity_protection_force_idle is True
+
+
+def test_cp_conserving_without_switch_unchanged(monkeypatch):
+    from .test_cp_chatter_fixes import _cp_controller
+
+    _clock(monkeypatch)
+    ctrl = _cp_controller(previous_power=300.0, ac_power=-300)
+    ctrl.deadband = 40
+    ctrl._apply_capacity_protection(1250.0, active_target=20.0)
+    assert ctrl._capacity_protection_force_idle is True

@@ -3128,8 +3128,21 @@ class ChargeDischargeController:
                     peak_exit_hold = ChargeDischargeController._peak_exit_hold_active(self)  # FORK: review 2/7
                     # FORK 2.0 (J): a running charge rides out a short spike at
                     # minimum power instead of being force-idled.
-                    self._cp_spike_stop_request = True
-                    if not peak_exit_hold and not ChargeDischargeController._charge_spike_hold_active(self, True):
+                    spike = ChargeDischargeController._is_load_spike(
+                        self, estimated_house_load - original_target
+                    )
+                    self._cp_spike_stop_request = spike
+                    spike_hold = (
+                        not peak_exit_hold
+                        and ChargeDischargeController._charge_spike_hold_active(self, spike)
+                    )
+                    if spike_hold:
+                        # The PD must see the spike to step the charge down; with
+                        # target = actual the cycle ends in the deadband and the
+                        # full charge would keep running from the grid.
+                        self.remove_setpoint_override("capacity_protection")
+                        active_target = self.compute_active_target()
+                    elif not peak_exit_hold:
                         self._capacity_protection_force_idle = True
                 # FORK: target = actual gives err 0, but the D-term and the minimum
                 # power can still turn a few watts into a 30 W discharge. The peak
@@ -3351,10 +3364,20 @@ class ChargeDischargeController:
         self._spike_hold_spent = True
         return False
 
+    def _is_load_spike(self, import_w) -> bool:
+        """FORK 2.0 (J): an import step large enough to be a load spike, not
+        the slow end of a solar surplus (that one the relay dwell handles)."""
+        return import_w > max(
+            _fork_const.CHARGE_SPIKE_MIN_W, 3.0 * float(getattr(self, "deadband", 0) or 0)
+        )
+
     def _apply_charge_spike_hold(self, new_power, error):
         """FORK 2.0 (J): keep a running charge at minimum power while a short
         load spike (import, ``error`` > 0) asks to stop or flip it."""
-        wants_stop = (new_power <= 0 and error > 0) or getattr(self, "_cp_spike_stop_request", False)
+        wants_stop = (
+            (new_power <= 0 and ChargeDischargeController._is_load_spike(self, error))
+            or getattr(self, "_cp_spike_stop_request", False)
+        )
         if not ChargeDischargeController._charge_spike_hold_active(self, wants_stop):
             return new_power
         hold = min(float(self.min_charge_power or 0) or RELAY_COOLDOWN_HOLD_POWER,
@@ -3363,9 +3386,10 @@ class ChargeDischargeController:
             _LOGGER.debug("Charge spike hold: %.0fW -> %.0fW (error %.0fW)", new_power, hold, error)
         return hold
 
-    def _apply_discharge_floor(self, new_power):
-        """FORK 2.0: a discharge below DISCHARGE_FLOOR_W is sent as 0 (the
-        battery does not deliver it stably and flips bypass/discharge)."""
+    def _apply_discharge_floor(self, new_power, error=None):
+        """FORK 2.0: no discharge below DISCHARGE_FLOOR_W (the battery does not
+        deliver it stably and flips bypass/discharge): raised to the floor when
+        the demand is there, else 0."""
         c = _fork_const
         if (
             getattr(self, c.CONF_DISCHARGE_FLOOR_ENABLED, False)
@@ -3376,6 +3400,12 @@ class ChargeDischargeController:
             if not getattr(self, "_floor_in_episode", False):
                 self._floor_in_episode = True
                 self._discharge_floor_today = getattr(self, "_discharge_floor_today", 0) + 1
+            # Same rule as the minimum power stage: engage AT the floor when the
+            # demand is big enough that the overshoot lands in the deadband,
+            # else idle. Zeroing alone would restart the incremental PD from 0
+            # every cycle and leave demand up to ~floor/Kp uncovered.
+            if error is not None and error >= c.DISCHARGE_FLOOR_W - float(getattr(self, "deadband", 0) or 0):
+                return -c.DISCHARGE_FLOOR_W
             return 0
         self._floor_in_episode = False
         return new_power
@@ -6749,7 +6779,7 @@ class ChargeDischargeController:
         # FORK 2.0: hold a running charge through a short load spike (J), then
         # no discharge below the floor. Own switch each, default off.
         new_power = ChargeDischargeController._apply_charge_spike_hold(self, new_power, error)
-        new_power = ChargeDischargeController._apply_discharge_floor(self, new_power)
+        new_power = ChargeDischargeController._apply_discharge_floor(self, new_power, error)
         cycle_trace.put(self, p_fix=new_power)
         # FORK: relay guard (docs/fork/02-architektur.md)
         guard = getattr(self, "_relay_guard", None)

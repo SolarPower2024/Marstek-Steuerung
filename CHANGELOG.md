@@ -10,9 +10,9 @@ Eigenständige Fork-Linie. Basis bleibt upstream 1.6.1 mit dem Fork-Stand 1.6.1.
 - **Peak-Diagnose** (aus upstream #506): `cap_requested_w` (was der Akku liefern müsste, um unter dem Limit zu bleiben) und `cap_delivered_w` (was er liefert) im Peak-Status; einmalige Warnung je Episode, wenn der Bezug 30 s über dem Limit bleibt.
 - **Relais-Fixes, je mit eigenem Schalter** (alle aus, Zähler im Sensor „Relais-Schutz“, Attribut `fixes` listet die aktiven):
   - `relay_guard_stale_strict_enabled`: Ein Sicherheits-Timer-Zyklus ohne neuen Zählerwert darf nicht aus dem Stillstand einschalten und die Richtung nicht wechseln. Bisher ließ der Relais-Schutz diesen Zyklus ungeprüft durch, sodass eine Mindest-Entladung trotz Mindest-Aus-Zeit wieder einschalten konnte. Zähler `stale_blocked_today`.
-  - `relay_guard_error_debounce_enabled`: Ein großer Regelfehler überspringt Schaltbudget und Einschaltschwelle erst, wenn er 15 s ansteht. Kurze Lastspitzen lösen keinen Bypass mehr aus. Zähler `error_debounced_today`.
-  - `charge_spike_hold_enabled`: Eine laufende Ladung wird bei einer kurzen Lastspitze bis zu 30 s mit Mindestleistung gehalten statt sofort gestoppt, auch wenn der Kapazitätsschutz („conserving“) sie stoppen würde. Nie während Peak Shaving. Zähler `charge_spike_holds_today`.
-  - `discharge_floor_enabled`: Entladebefehle unter 50 W werden als 0 gesendet (außer beim Peak Shaving), weil die Batterie sie nicht stabil liefert. Zähler `discharge_floor_today`.
+  - `relay_guard_error_debounce_enabled`: Ein großer Regelfehler überspringt Schaltbudget und Einschaltschwelle erst, wenn er 15 s ansteht. Kurze Lastspitzen lösen keinen Bypass mehr aus; nach einer Pause ohne bewerteten Zyklus beginnt die Wartezeit neu. Zähler `error_debounced_today`.
+  - `charge_spike_hold_enabled`: Eine laufende Ladung wird bei einer kurzen Lastspitze (Bezugssprung über 200 W bzw. 3× Totband) bis zu 30 s mit Mindestleistung gehalten statt sofort gestoppt, auch wenn der Kapazitätsschutz („conserving“) sie stoppen würde. Das langsame Ende eines Überschusses zählt nicht als Spitze. Nie während Peak Shaving. Zähler `charge_spike_holds_today`.
+  - `discharge_floor_enabled`: Keine Entladebefehle unter 50 W (außer beim Peak Shaving), weil die Batterie sie nicht stabil liefert: bei ausreichendem Bedarf (Fehler ≥ 50 W − Totband) wird mit 50 W entladen, sonst 0. Zähler `discharge_floor_today`.
 
 ### Fixed
 
