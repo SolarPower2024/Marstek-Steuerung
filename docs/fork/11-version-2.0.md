@@ -31,11 +31,13 @@ Bei eingeschaltetem Schalter und eingeschaltetem Peak Shaving zeigt die Karte �
 
 | Element | Bedeutung |
 | --- | --- |
-| Uhrzeit | laufendes Viertel und Restzeit |
 | Chip | noch freie Energie bis Viertelende: `limit × 900 s − bisheriger Bezug`; grün, gelb ab 85 % verbraucht oder wenn das erlaubte Limit unter 30 % des Limits liegt, rot bei 100 % |
+| Zeile darunter | laufendes Viertel mit Restzeit, rechts der Zeitanteil |
 | Balken | bisheriger Bezug im Verhältnis zum Budget `limit × 15 min` |
 | Marke | zeitlicher Fortschritt des Viertels; Balken rechts davon = über Plan |
-| Fußzeile | Verbraucht/Budget, Mittel bisher, Limit, jetzt erlaubt (`window_cap_w`) |
+| Kacheln (ab 2.0.3) | Verbraucht/Budget, Ø bisher, Limit, Rest-Ø möglich (`window_cap_w`); zwei je Reihe bei schmaler Karte, sonst vier |
+
+„Rest-Ø möglich“ ist der Durchschnitt, den der Rest des Viertels noch ziehen darf. Er kann bei wenig bisherigem Bezug weit über dem Limit liegen (z. B. rund 16 kW bei 6,9 kW Limit, 0,08 kWh verbraucht und 6 min Rest); die Regelung nutzt ihn als Peak-Limit und begrenzt ihn bewusst nicht nach oben.
 
 Ist das Viertel nicht vertrauenswürdig, zeigt der Chip „Sammelt Daten“ und es gilt das normale Limit. Die Werte kommen aus dem Attribut `capacity_protection` des Sensors Integrationsstatus; dafür liefert `GridView.window_status()` zusätzlich `window_limit_w` (Limit vor dem Fenster) und `window_quarter_start` (Beginn des Viertels, ISO).
 
