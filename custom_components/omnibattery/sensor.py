@@ -42,6 +42,7 @@ from .sensors.aggregate_sensors import AGGREGATE_SENSOR_DEFINITIONS, SYSTEM_BATT
 from .sensors.aggregate_sensors import (  # FORK: diagnostic sensors
     EegGridTargetSensor,
     FullChargeDueSensor,
+    EvccInterfaceSensor,
     PeakGridSourceSensor,
     RelayGuardSensor,
 )
@@ -193,6 +194,8 @@ async def async_setup_entry(
         # FORK: full-charge obligation (works through capacity protection)
         if CONF_CAPACITY_PROTECTION_ENABLED in entry.data:
             entities.append(FullChargeDueSensor(controller))
+        # FORK: evcc interface (docs/fork/12-evcc-schnittstelle.md)
+        entities.append(EvccInterfaceSensor(controller))
         # FORK: EEG grid target (docs/fork/10-eeg-netzvorgabe.md)
         if getattr(controller, "_eeg_grid_target", None) is not None:
             entities.append(EegGridTargetSensor(controller._eeg_grid_target))
@@ -705,6 +708,17 @@ class IntegrationStatusSensor(SensorEntity):
             "charging": "capacity_protection_charging",
         }.get(action, "capacity_protection")
 
+    def _evcc_state_key(self) -> str | None:
+        """FORK: integration-status key for an active evcc request."""
+        evcc = getattr(self._controller, "_evcc", None)
+        if evcc is None:
+            return None
+        if evcc.grid_charge_running:
+            return "evcc_grid_charge"
+        if evcc.alive(dt_util.utcnow()) and evcc.request == "hold":
+            return "evcc_hold"
+        return None
+
     def _ev_charger_state_key(self) -> str | None:
         """Return the integration-status key for no-telemetry EV charger handling."""
         c = self._controller
@@ -745,6 +759,13 @@ class IntegrationStatusSensor(SensorEntity):
         if c.manual_mode_enabled:
             return "manual"
 
+        # FORK: evcc interface (docs/fork/12-evcc-schnittstelle.md) - a grid
+        # charge requested by evcc skips the PD like a manual mode, so it is
+        # shown right after it.
+        evcc_state = self._evcc_state_key()
+        if evcc_state == "evcc_grid_charge":
+            return evcc_state
+
         # Priority 2: Weekly full charge in progress
         if c.weekly_full_charge_enabled:
             if c._weekly_charge_status.get("state") in ("Charging to 100%", "Active balancing"):
@@ -759,6 +780,9 @@ class IntegrationStatusSensor(SensorEntity):
             return "cell_balance_hold"
 
         capacity_state = self._capacity_protection_state_key()
+        # FORK: evcc "hold" - shown unless a peak is being shaved right now
+        if evcc_state == "evcc_hold" and capacity_state != "peak_shaving":
+            return evcc_state
         if capacity_state:
             return capacity_state
 
@@ -803,6 +827,7 @@ class IntegrationStatusSensor(SensorEntity):
                 coordinator.name for coordinator in c.coordinators
                 if not getattr(coordinator, "battery_manual_mode_enabled", False)
             ],
+            "evcc": self._evcc_state_key(),  # FORK: evcc interface
             "charge_blocked": c.is_charge_effectively_blocked(),
             "discharge_blocked": c.is_discharge_effectively_blocked(),
         }

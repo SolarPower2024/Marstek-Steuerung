@@ -1053,7 +1053,9 @@
           "no_charge_slot": "Plage sans Charge",
           "charging": "Charge",
           "discharging": "Décharge",
-          "balanced": "En veille"
+          "balanced": "En veille",
+          "evcc_grid_charge": "Charge réseau evcc",
+          "evcc_hold": "Maintien evcc"
         }
       },
       "weekly_full_charge": {
@@ -1314,6 +1316,15 @@
           "due": "Charge complète requise",
           "due_inactive": "Requise (écrêtage désactivé)"
         }
+      },
+      "system_evcc_status": {
+        "name": "Interface evcc",
+        "state": {
+          "no_evcc": "Pas d'evcc",
+          "normal": "Normal",
+          "grid_charge": "Charge réseau",
+          "hold": "Maintien"
+        }
       }
     },
     "binary_sensor": {
@@ -1387,6 +1398,14 @@
           "aggressive": "Agressif",
           "very_aggressive": "Très agressif",
           "custom": "Personnalisé"
+        }
+      },
+      "evcc_request": {
+        "name": "Demande evcc",
+        "state": {
+          "normal": "Normal",
+          "grid_charge": "Charge réseau",
+          "hold": "Maintien"
         }
       }
     },
@@ -1504,6 +1523,12 @@
       },
       "full_charge_due_interval_days": {
         "name": "Intervalle de charge complète obligatoire"
+      },
+      "evcc_grid_charge_power": {
+        "name": "Puissance de charge réseau evcc"
+      },
+      "evcc_heartbeat_timeout_min": {
+        "name": "Délai de signal de vie evcc"
       }
     },
     "button": {

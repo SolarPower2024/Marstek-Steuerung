@@ -1087,7 +1087,9 @@
           "no_charge_slot": "No-Charge Window",
           "charging": "Charging",
           "discharging": "Discharging",
-          "balanced": "Standby"
+          "balanced": "Standby",
+          "evcc_grid_charge": "evcc grid charging",
+          "evcc_hold": "evcc hold"
         }
       },
       "weekly_full_charge": {
@@ -1351,6 +1353,15 @@
       },
       "system_eeg_grid_target": {
         "name": "EEG grid target"
+      },
+      "system_evcc_status": {
+        "name": "evcc interface",
+        "state": {
+          "no_evcc": "No evcc",
+          "normal": "Normal",
+          "grid_charge": "Grid charging",
+          "hold": "Hold"
+        }
       }
     },
     "binary_sensor": {
@@ -1424,6 +1435,14 @@
           "aggressive": "Aggressive",
           "very_aggressive": "Very Aggressive",
           "custom": "Custom"
+        }
+      },
+      "evcc_request": {
+        "name": "evcc request",
+        "state": {
+          "normal": "Normal",
+          "grid_charge": "Grid charging",
+          "hold": "Hold"
         }
       }
     },
@@ -1541,6 +1560,12 @@
       },
       "full_charge_due_interval_days": {
         "name": "Full charge obligation interval"
+      },
+      "evcc_grid_charge_power": {
+        "name": "evcc grid charge power"
+      },
+      "evcc_heartbeat_timeout_min": {
+        "name": "evcc heartbeat timeout"
       }
     },
     "button": {

@@ -529,6 +529,11 @@ FORK_FLAG_DEFAULTS = {
 CONF_FULL_CHARGE_DUE_INTERVAL_DAYS = "full_charge_due_interval_days"
 DEFAULT_FULL_CHARGE_DUE_INTERVAL_DAYS = 7
 
+# FORK: evcc interface (docs/fork/12-evcc-schnittstelle.md). Optional shorter
+# heartbeat deadline in minutes on top of the quarter rule (0 = quarter rule).
+CONF_EVCC_HEARTBEAT_TIMEOUT_MIN = "evcc_heartbeat_timeout_min"
+DEFAULT_EVCC_HEARTBEAT_TIMEOUT_MIN = 0
+
 
 # FORK: EEG grid target (docs/fork/10-eeg-netzvorgabe.md). A virtual grid
 # meter computed from community/supplier meters, PV forecast and phase load.
@@ -1118,6 +1123,18 @@ CONFIG_NUMBER_DEFINITIONS = [
         "default": DEFAULT_FULL_CHARGE_DUE_INTERVAL_DAYS,
         "icon": "mdi:battery-clock-outline",
         "condition": CONF_CAPACITY_PROTECTION_ENABLED,
+    },
+    {
+        # FORK: evcc interface - optional shorter heartbeat deadline (min);
+        # 0 = only the quarter rule (docs/fork/12-evcc-schnittstelle.md)
+        "key": CONF_EVCC_HEARTBEAT_TIMEOUT_MIN,
+        "name": "evcc Heartbeat Timeout",
+        "min": 0,
+        "max": 15,
+        "step": 1,
+        "unit": "min",
+        "default": DEFAULT_EVCC_HEARTBEAT_TIMEOUT_MIN,
+        "icon": "mdi:heart-pulse",
     },
     {
         # FORK: release hysteresis (on top of the SOC threshold)

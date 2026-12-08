@@ -407,6 +407,65 @@ class FullChargeDueSensor(SensorEntity):
         return dict(_SYSTEM_DEVICE_INFO)
 
 
+class EvccInterfaceSensor(SensorEntity):
+    """FORK: evcc interface status (docs/fork/12-evcc-schnittstelle.md).
+
+    State: ``no_evcc`` (no sign of life, every request acts as normal),
+    ``normal``, ``grid_charge`` or ``hold``.
+    """
+
+    _ATTRS = (
+        "request",
+        "effective_request",
+        "heartbeat",
+        "limit_written_at",
+        "heartbeat_deadline",
+        "heartbeat_timeout_min",
+        "grid_charge_power_requested",
+        "grid_charge_power",
+        "grid_charge_limited_by",
+        "hold_mode",
+    )
+
+    def __init__(self, controller) -> None:
+        from ..control.evcc_interface import STATUSES
+
+        self._controller = controller
+        self._states = list(STATUSES)
+        self._attr_has_entity_name = True
+        self._attr_unique_id = "marstek_venus_system_evcc_status"
+        self.entity_id = system_entity_id("sensor", "evcc_status")
+        self._attr_translation_key = "system_evcc_status"
+        self._attr_device_class = SensorDeviceClass.ENUM
+        self._attr_options = list(self._states)
+        self._attr_entity_category = EntityCategory.DIAGNOSTIC
+        self._attr_icon = "mdi:ev-station"
+        self._attr_should_poll = True
+
+    def _status(self) -> dict:
+        getter = getattr(self._controller, "get_evcc_status", None)
+        if not callable(getter):
+            return {}
+        try:
+            return getter() or {}
+        except Exception:  # noqa: BLE001 - diagnostics must never raise
+            return {}
+
+    @property
+    def native_value(self):
+        state = self._status().get("state")
+        return state if state in self._states else None
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        status = self._status()
+        return {key: status.get(key) for key in self._ATTRS}
+
+    @property
+    def device_info(self):
+        return dict(_SYSTEM_DEVICE_INFO)
+
+
 _DAILY_AGGREGATE_SOURCE_KEYS = {
     "system_daily_charging_energy": "total_daily_charging_energy",
     "system_daily_discharging_energy": "total_daily_discharging_energy",

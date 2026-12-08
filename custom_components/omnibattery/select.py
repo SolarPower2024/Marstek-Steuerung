@@ -7,6 +7,7 @@ from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
@@ -31,6 +32,7 @@ from .const import (
 from .infra.coordinator import MarstekVenusDataUpdateCoordinator
 from .infra.entity_naming import english_entity_id, system_entity_id, SYSTEM_UNIQUE_ID_PREFIX
 from .infra.manual_control import assert_manual_control
+from .control.evcc_interface import REQUESTS as EVCC_REQUESTS  # FORK: evcc interface
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -66,6 +68,11 @@ async def async_setup_entry(
     if len(entry.data.get("batteries", [])) > 1:
         entities.append(PrimaryBatterySelect(hass, entry))
         entities.append(ChargePrioritySelect(hass, entry))
+
+    # FORK: evcc interface - request written by evcc (docs/fork/12-evcc-schnittstelle.md)
+    controller = hass.data[DOMAIN][entry.entry_id].get("controller")
+    if controller is not None:
+        entities.append(EvccRequestSelect(controller))
 
     async_add_entities(entities)
 
@@ -436,3 +443,50 @@ class PdTuningProfileSelect(SelectEntity):
         }
 
 
+
+
+class EvccRequestSelect(SelectEntity, RestoreEntity):
+    """FORK: what evcc wants from the battery: normal / grid_charge / hold
+    (docs/fork/12-evcc-schnittstelle.md). Same values as in evcc Peak Fronius.
+
+    Acts only while evcc gives a sign of life (writes the peak limit at least
+    once per quarter hour); otherwise every request acts as ``normal``.
+    """
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "evcc_request"
+    _attr_icon = "mdi:ev-station"
+    _attr_should_poll = False
+    _attr_options = list(EVCC_REQUESTS)
+
+    def __init__(self, controller) -> None:
+        self._controller = controller
+        self._attr_unique_id = f"{SYSTEM_UNIQUE_ID_PREFIX}evcc_request"
+        self.entity_id = system_entity_id("select", "evcc_request")
+
+    async def async_added_to_hass(self) -> None:
+        """Restore the last request (as evcc Peak Fronius)."""
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        evcc = getattr(self._controller, "_evcc", None)
+        if last is not None and evcc is not None and last.state in EVCC_REQUESTS:
+            evcc.set_request(last.state)
+
+    @property
+    def current_option(self) -> str:
+        evcc = getattr(self._controller, "_evcc", None)
+        return "normal" if evcc is None else evcc.request
+
+    async def async_select_option(self, option: str) -> None:
+        if not self._controller.set_evcc_request(option):
+            raise ValueError(f"Unknown evcc request: {option}")
+        self.async_write_ha_state()
+
+    @property
+    def device_info(self):
+        return {
+            "identifiers": {(DOMAIN, "marstek_venus_system")},
+            "name": "Omnibattery System",
+            "manufacturer": "Omnibattery",
+            "model": "Multi-Battery System",
+        }

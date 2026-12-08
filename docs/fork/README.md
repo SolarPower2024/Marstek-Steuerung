@@ -14,6 +14,7 @@ Alle Zeilenangaben beziehen sich auf v1.6.0. Bei der Umsetzung immer über den F
 | [09-vollladungs-pflicht.md](09-vollladungs-pflicht.md) | Entladen nur noch für Peak Shaving, bis die Batterie nach zu langer Zeit wieder voll ist |
 | [10-eeg-netzvorgabe.md](10-eeg-netzvorgabe.md) | Virtueller Netzzähler für Energiegemeinschaften als Regelsensor |
 | [11-version-2.0.md](11-version-2.0.md) | Version 2.0.0: was aus upstream 2.0 übernommen wurde, 15-Minuten-Fenster, Relais-Fixes mit eigenen Schaltern |
+| [12-evcc-schnittstelle.md](12-evcc-schnittstelle.md) | evcc-Schnittstelle wie bei evcc Peak Fronius: Anforderung normal/Netzladen/Halten, Netzladeleistung, Lebenszeichen über das Peak-Limit |
 
 ## Die wichtigsten Entscheidungen
 

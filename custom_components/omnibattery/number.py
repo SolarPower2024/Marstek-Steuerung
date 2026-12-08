@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 
-from homeassistant.components.number import NumberEntity, NumberMode
+from homeassistant.components.number import NumberEntity, NumberMode, RestoreNumber
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
@@ -26,6 +26,7 @@ from .const import (
     MAX_CHARGE_HYSTERESIS_PERCENT,
     DOMAIN,
     CONF_MAX_CONTRACTED_POWER,
+    CONF_CAPACITY_PROTECTION_LIMIT,
     effective_system_power,
     total_battery_power,
 )
@@ -110,6 +111,12 @@ async def async_setup_entry(
         ):
             continue
         entities.append(MarstekConfigNumberEntity(hass, entry, definition))
+
+    # FORK: evcc interface - grid charge power written by evcc
+    # (docs/fork/12-evcc-schnittstelle.md)
+    controller = hass.data[DOMAIN][entry.entry_id].get("controller")
+    if controller is not None:
+        entities.append(EvccGridChargePowerNumber(controller))
 
     # Temperature charge limit sliders (system-level, when the feature is configured)
     if CONF_ENABLE_TEMP_CHARGE_LIMIT in entry.data:
@@ -494,6 +501,12 @@ class MarstekConfigNumberEntity(NumberEntity):
         controller = self.hass.data[DOMAIN][self.entry.entry_id].get("controller")
         if controller:
             controller.update_pd_parameters()
+            # FORK: evcc interface - every write of the peak limit (also the
+            # same value) is evcc's sign of life (docs/fork/12-evcc-schnittstelle.md)
+            if self._key == CONF_CAPACITY_PROTECTION_LIMIT:
+                record = getattr(controller, "record_evcc_limit_write", None)
+                if callable(record):
+                    record()
 
         _LOGGER.info("Config parameter %s updated to %s", self._key, value)
         self.async_write_ha_state()
@@ -811,3 +824,51 @@ class MarstekChargeHysteresisNumber(CoordinatorEntity, NumberEntity):
     def device_info(self):
         """Return device information."""
         return self.coordinator.battery_device_info
+
+
+class EvccGridChargePowerNumber(RestoreNumber):
+    """FORK: grid charge power evcc asks for (W), only used with the request
+    ``grid_charge`` (docs/fork/12-evcc-schnittstelle.md). Same name and
+    meaning as in evcc Peak Fronius. Restored after a restart; without a sign
+    of life from evcc it has no effect."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "evcc_grid_charge_power"
+    _attr_native_unit_of_measurement = "W"
+    _attr_native_min_value = 0
+    _attr_native_max_value = 20000
+    _attr_native_step = 10
+    _attr_mode = NumberMode.BOX
+    _attr_icon = "mdi:transmission-tower-import"
+    _attr_should_poll = False
+
+    def __init__(self, controller) -> None:
+        self._controller = controller
+        self._attr_unique_id = f"{SYSTEM_UNIQUE_ID_PREFIX}evcc_grid_charge_power"
+        self.entity_id = system_entity_id("number", "evcc_grid_charge_power")
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_number_data()
+        if last is not None and last.native_value is not None:
+            evcc = getattr(self._controller, "_evcc", None)
+            if evcc is not None:
+                evcc.set_grid_charge_power(last.native_value)
+
+    @property
+    def native_value(self) -> float:
+        evcc = getattr(self._controller, "_evcc", None)
+        return 0.0 if evcc is None else evcc.grid_charge_power_w
+
+    async def async_set_native_value(self, value: float) -> None:
+        self._controller.set_evcc_grid_charge_power(value)
+        self.async_write_ha_state()
+
+    @property
+    def device_info(self):
+        return {
+            "identifiers": {(DOMAIN, "marstek_venus_system")},
+            "name": "Omnibattery System",
+            "manufacturer": "Omnibattery",
+            "model": "Multi-Battery System",
+        }
