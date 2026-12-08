@@ -62,6 +62,7 @@ const I18N = {
     diagActiveBatteries: "Active batteries", diagNonResponsive: "No response",
     diagDischargeWindow: "Discharge window",
     diagPeak: "Peak shaving reserve", diagWeeklyCharge: "Weekly charge",
+    winTitle: "15-min window", winFree: "{v} kWh left", winCollecting: "Collecting data", winUsed: "Used", winAvg: "Avg so far", winLimit: "Limit", winAllowed: "allowed now", winLeft: "{t} left", winDirect: "Limit applies directly", winTime: "Time",
     nResponsive: "{n} no response", none: "None",
     noBatteriesTitle: "No batteries",
     noBatteriesMsg: "No battery devices were detected in this integration.",
@@ -135,6 +136,7 @@ const I18N = {
     diagActiveBatteries: "Baterías activas", diagNonResponsive: "Sin respuesta",
     diagDischargeWindow: "Ventana de descarga",
     diagPeak: "Reserva para reducción de picos", diagWeeklyCharge: "Carga semanal",
+    winTitle: "Ventana de 15 min", winFree: "quedan {v} kWh", winCollecting: "Recopilando datos", winUsed: "Consumido", winAvg: "Media hasta ahora", winLimit: "Límite", winAllowed: "permitido ahora", winLeft: "quedan {t}", winDirect: "El límite se aplica directamente", winTime: "Tiempo",
     nResponsive: "{n} sin respuesta", none: "Ninguna",
     noBatteriesTitle: "Sin baterías",
     noBatteriesMsg: "No se detectaron dispositivos de batería en esta integración.",
@@ -209,6 +211,7 @@ const I18N = {
     diagActiveBatteries: "Bateries actives", diagNonResponsive: "Sense resposta",
     diagDischargeWindow: "Finestra de descàrrega",
     diagPeak: "Reserva per a reducció de pics", diagWeeklyCharge: "Càrrega setmanal",
+    winTitle: "Finestra de 15 min", winFree: "queden {v} kWh", winCollecting: "Recollint dades", winUsed: "Consumit", winAvg: "Mitjana fins ara", winLimit: "Límit", winAllowed: "permès ara", winLeft: "queden {t}", winDirect: "El límit s'aplica directament", winTime: "Temps",
     nResponsive: "{n} sense resposta", none: "Cap",
     noBatteriesTitle: "Sense bateries",
     noBatteriesMsg: "No s'han detectat dispositius de bateria en aquesta integració.",
@@ -278,6 +281,7 @@ const I18N = {
     diagActiveBatteries: "Aktive Batterien", diagNonResponsive: "Keine Antwort",
     diagDischargeWindow: "Entladefenster",
     diagPeak: "Reserve für Spitzenlastkappung", diagWeeklyCharge: "Wöchentliche Ladung",
+    winTitle: "15-min-Fenster", winFree: "noch {v} kWh frei", winCollecting: "Sammelt Daten", winUsed: "Verbraucht", winAvg: "Ø bisher", winLimit: "Limit", winAllowed: "jetzt erlaubt", winLeft: "noch {t}", winDirect: "Limit gilt direkt", winTime: "Zeit",
     nResponsive: "{n} ohne Antwort", none: "Keine",
     noBatteriesTitle: "Keine Batterien",
     noBatteriesMsg: "In dieser Integration wurden keine Batteriegeräte erkannt.",
@@ -347,6 +351,7 @@ const I18N = {
     diagActiveBatteries: "Batteries actives", diagNonResponsive: "Sans réponse",
     diagDischargeWindow: "Fenêtre de décharge",
     diagPeak: "Réserve pour écrêtement de pointe", diagWeeklyCharge: "Charge hebdomadaire",
+    winTitle: "Fenêtre de 15 min", winFree: "{v} kWh restants", winCollecting: "Collecte de données", winUsed: "Consommé", winAvg: "Moy. jusqu'ici", winLimit: "Limite", winAllowed: "autorisé maintenant", winLeft: "encore {t}", winDirect: "La limite s'applique directement", winTime: "Temps",
     nResponsive: "{n} sans réponse", none: "Aucune",
     noBatteriesTitle: "Aucune batterie",
     noBatteriesMsg: "Aucun appareil de batterie n'a été détecté dans cette intégration.",
@@ -416,6 +421,7 @@ const I18N = {
     diagActiveBatteries: "Actieve batterijen", diagNonResponsive: "Geen reactie",
     diagDischargeWindow: "Ontlaadvenster",
     diagPeak: "Reserve voor piekbegrenzing", diagWeeklyCharge: "Wekelijkse lading",
+    winTitle: "15-min-venster", winFree: "nog {v} kWh vrij", winCollecting: "Gegevens verzamelen", winUsed: "Verbruikt", winAvg: "Gem. tot nu", winLimit: "Limiet", winAllowed: "nu toegestaan", winLeft: "nog {t}", winDirect: "Limiet geldt direct", winTime: "Tijd",
     nResponsive: "{n} geen reactie", none: "Geen",
     noBatteriesTitle: "Geen batterijen",
     noBatteriesMsg: "Er zijn geen batterijapparaten gedetecteerd in deze integratie.",
@@ -2738,8 +2744,87 @@ class MarstekVenusPanel extends HTMLElement {
       // click a diagnostic -> more-info (history graph)
       this._linkMoreInfo(cell, this._sysEntityId(row.key));
     });
+    // FORK: 15-minute window row (full width, hidden unless the window is on)
+    const win = document.createElement("div");
+    win.className = "win-row";
+    win.hidden = true;
+    win.innerHTML = `
+      <div class="win-head">
+        <span class="win-lbl">${this._t("winTitle")} <span class="num win-clock"></span></span>
+        <span class="chip win-chip">—</span>
+      </div>
+      <div class="win-bar"><span class="win-used"></span><span class="win-pace"></span></div>
+      <div class="win-foot"><span class="win-foot-l"></span><span class="win-foot-r"></span></div>`;
+    grid.appendChild(win);
+    this._linkMoreInfo(win, this._sysEntityId(K.integration));
+    this._r.win = {
+      row: win,
+      clock: win.querySelector(".win-clock"),
+      chip: win.querySelector(".win-chip"),
+      used: win.querySelector(".win-used"),
+      pace: win.querySelector(".win-pace"),
+      footL: win.querySelector(".win-foot-l"),
+      footR: win.querySelector(".win-foot-r"),
+    };
     wrap.appendChild(grid);
     return wrap;
+  }
+
+  /** FORK: fill the 15-minute window row from the integration status attributes
+   *  (capacity_protection.window_*). Budget = limit x 15 min; the pace mark is
+   *  the elapsed share of the quarter. */
+  _patchWindowRow(so) {
+    const w = this._r.win;
+    if (!w) return;
+    const cp = so && so.attributes && so.attributes.capacity_protection;
+    if (!cp || cp.window_enabled !== true || cp.action === "disabled") {
+      w.row.hidden = true;
+      return;
+    }
+    w.row.hidden = false;
+    const QUARTER_S = 900;
+    const nowMs = Date.now();
+    const qStart = cp.window_quarter_start ? Date.parse(cp.window_quarter_start) : NaN;
+    const startMs = Number.isNaN(qStart) ? Math.floor(nowMs / (QUARTER_S * 1000)) * QUARTER_S * 1000 : qStart;
+    const elapsed = this._clamp((nowMs - startMs) / 1000, 0, QUARTER_S);
+    const left = QUARTER_S - elapsed;
+    const mmss = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")}`;
+    const hhmm = (ms) => new Date(ms).toLocaleTimeString(this._lang(), { hour: "2-digit", minute: "2-digit" });
+    w.clock.textContent = `${hhmm(startMs)}–${hhmm(startMs + QUARTER_S * 1000)} · ${this._t("winLeft", { t: mmss })}`;
+
+    const limitW = Number(cp.window_limit_w ?? cp.peak_limit);
+    const fl = this._fmtPower(limitW > 0 ? limitW : null);
+    const usedKwh = Number(cp.window_import_kwh);
+    if (cp.window_valid !== true || !(limitW > 0) || Number.isNaN(usedKwh)) {
+      this._setChip(w.chip, this._t("winCollecting"), "neutral");
+      w.row.classList.add("off");
+      w.used.style.width = "0%";
+      w.pace.style.display = "none";
+      w.footL.textContent = this._t("winDirect");
+      w.footR.innerHTML = `${this._t("winLimit")} <b>${fl.v} ${fl.u}</b>`;
+      return;
+    }
+    w.row.classList.remove("off");
+    const budgetKwh = (limitW * QUARTER_S) / 3.6e6;
+    const share = budgetKwh > 0 ? usedKwh / budgetKwh : 0;
+    const freeKwh = Math.max(0, budgetKwh - usedKwh);
+    const capW = cp.window_cap_w == null ? null : Number(cp.window_cap_w);
+    const tone = share >= 1 ? "bad"
+      : (share > 0.85 || (capW != null && capW < 0.3 * limitW)) ? "warn" : "good";
+    this._setChip(w.chip, this._t("winFree", { v: this._nf(freeKwh, 2) }), tone);
+    w.used.className = "win-used" + (tone === "good" ? "" : " " + tone);
+    w.used.style.width = this._clamp(share * 100, 0, 100) + "%";
+    const pacePct = Math.round((elapsed / QUARTER_S) * 100);
+    w.pace.style.display = "";
+    w.pace.style.left = pacePct + "%";
+    w.pace.dataset.t = `${this._t("winTime")} ${pacePct} %`;
+    const avg = this._fmtPower(elapsed > 0 ? (usedKwh * 3.6e6) / elapsed : null);
+    const fa = this._fmtPower(capW);
+    w.footL.innerHTML =
+      `${this._t("winUsed")} <b>${this._nf(usedKwh, 2)}</b> / ${this._nf(budgetKwh, 2)} kWh · ` +
+      `${this._t("winAvg")} <b>${avg.v} ${avg.u}</b>`;
+    w.footR.innerHTML =
+      `${this._t("winLimit")} <b>${fl.v} ${fl.u}</b> · ${this._t("winAllowed")} <b>${fa.v} ${fa.u}</b>`;
   }
 
   /** Localized chip text + tone for one diagnostic entity. */
@@ -3020,6 +3105,7 @@ class MarstekVenusPanel extends HTMLElement {
       this._setChip(el, text, tone);
       el.title = `${this._t(row.lk)}: ${text}`; // full value on hover (chips ellipsize)
     }
+    this._patchWindowRow(ds[K.integration]); // FORK: 15-minute window row
 
   }
 
@@ -5252,6 +5338,22 @@ class MarstekVenusPanel extends HTMLElement {
         .soc-diag { align-self: stretch; border-left: none; padding-left: 0; border-top: 1px solid var(--line); padding-top: 18px; }
       }
       @media (max-width: 560px) { .diag-grid { grid-template-columns: 1fr; } }
+      /* FORK: 15-minute window row */
+      .win-row { grid-column: 1 / -1; padding: 11px 0 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
+      .win-row[hidden] { display: none; }
+      .win-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+      .win-lbl { color: var(--ink-mid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .win-clock { margin-left: 6px; font-size: 12px; color: var(--ink-dim); }
+      .win-head .chip { flex-shrink: 0; }
+      .win-bar { position: relative; height: 10px; border-radius: 999px; background: var(--bg-2); margin: 18px 0 7px; }
+      .win-used { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 999px; background: var(--grid); transition: width 0.8s cubic-bezier(.4,0,.2,1); }
+      .win-used.warn { background: oklch(0.82 0.14 75); } .win-used.bad { background: oklch(0.7 0.18 25); }
+      .win-pace { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ink); border-radius: 2px; opacity: 0.75; }
+      .win-pace::after { content: attr(data-t); position: absolute; top: -15px; left: 50%; transform: translateX(-50%); font-size: 10px; color: var(--ink-dim); white-space: nowrap; }
+      .win-foot { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--ink-dim); }
+      .win-foot b { font-family: var(--font-display); color: var(--ink-mid); font-weight: 600; }
+      .win-row.off .win-used { background: var(--line-strong); }
+      .win-row.clickable:hover .win-lbl { color: var(--ink); }
       .ring { position: relative; }
       /* let the SOC-color glow (drop-shadow) paint outside the svg box instead of being clipped */
       .ring svg { overflow: visible; }

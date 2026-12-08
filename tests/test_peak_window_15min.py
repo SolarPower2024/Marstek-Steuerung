@@ -123,3 +123,17 @@ def test_controller_uses_the_window_only_with_the_flag():
         assert ChargeDischargeController._effective_peak_limit(ctrl) > 8000
     finally:
         omni.dt_util.utcnow = orig
+
+
+def test_status_carries_budget_limit_and_quarter_start_for_the_panel():
+    v, s = _view(), _States()
+    t = _feed(v, s, T0 - timedelta(seconds=60), 60, 500)
+    t = _feed(v, s, t, 300, 1000)
+    v.window_limit(6000, t)
+    st = v.window_status()
+    assert st["window_limit_w"] == 6000
+    assert st["window_quarter_start"] == T0.isoformat()
+    v.configure(physical_entity=None, physical_inverted=False, limit_entity=None,
+                limit_margin_pct=0)
+    st = v.window_status()
+    assert st["window_limit_w"] is None and st["window_quarter_start"] is None
