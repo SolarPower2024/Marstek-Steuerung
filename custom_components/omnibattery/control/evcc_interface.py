@@ -55,6 +55,12 @@ HOLD_SOC_THRESHOLD = 100.0
 HOLD_MODE_PEAKS_ONLY = "peaks_only"  # capacity protection on: peaks are shaved
 HOLD_MODE_BLOCK_DISCHARGE = "block_discharge"  # capacity protection off
 
+# Planned transition after an evcc request (grid_charge, hold) ended: for
+# this long the power step does not bypass the relay guard and no engage
+# below HANDOVER_MIN_ENGAGE_W is sent.
+HANDOVER_S = 60.0
+HANDOVER_MIN_ENGAGE_W = 100.0
+
 QUARTER_S = 15 * 60
 HEARTBEAT_GRACE_S = 120  # evcc has 2 min of each quarter to write the limit
 GRID_CHARGE_STEP_W = 50  # grid charge power is rounded down to this step
