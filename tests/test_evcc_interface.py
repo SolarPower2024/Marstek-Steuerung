@@ -285,24 +285,43 @@ def test_grid_charge_house_above_limit_hands_over_to_peak_shaving():
         assert ChargeDischargeController._capacity_protection_effective_soc_threshold(ctrl) == 100
 
 
-def test_grid_charge_stops_without_sign_of_life():
-    """evcc crashes mid-charge: the charge stops after the grace."""
+def test_grid_charge_ends_without_sign_of_life():
+    """evcc crashes mid-charge: after the grace the PD takes the charge over."""
     ctrl, writes = _gc_controller()
     assert _run(ctrl, grid=500) is True
     assert writes == [(2000, 0)]
     assert _run(ctrl, grid=2500, now=Q + timedelta(minutes=16, seconds=59)) is True
     assert _run(ctrl, grid=2500, now=Q + timedelta(minutes=17)) is False
-    assert writes[-1] == (0, 0)
-    assert ctrl.previous_power == 0
     assert ctrl._evcc.grid_charge_running is False
+    assert ChargeDischargeController._evcc_handover_active(ctrl)
 
 
-def test_grid_charge_stops_when_request_returns_to_normal():
+def test_grid_charge_end_hands_over_without_switching_off():
+    """End of grid_charge: no 0 W write, the PD continues from the charge."""
     ctrl, writes = _gc_controller()
     _run(ctrl, grid=500)
     ctrl._evcc.set_request(evcc.REQUEST_NORMAL)
     assert _run(ctrl, grid=2500) is False
-    assert writes[-1] == (0, 0)
+    assert writes == [(2000, 0)]  # no stop written
+    assert ctrl.previous_power == 2000
+    assert ctrl._evcc.grid_charge_running is False
+    assert ChargeDischargeController._evcc_handover_active(ctrl)
+
+
+def test_end_of_hold_is_a_planned_transition_too():
+    ctrl, writes = _gc_controller(request=evcc.REQUEST_HOLD)
+    _run(ctrl, grid=500)
+    assert not ChargeDischargeController._evcc_handover_active(ctrl)
+    ctrl._evcc.set_request(evcc.REQUEST_NORMAL)
+    _run(ctrl, grid=500)
+    assert ChargeDischargeController._evcc_handover_active(ctrl)
+    assert writes == []
+
+
+def test_no_handover_without_an_evcc_request():
+    ctrl, _writes = _gc_controller(request=evcc.REQUEST_NORMAL)
+    _run(ctrl, grid=500)
+    assert not ChargeDischargeController._evcc_handover_active(ctrl)
 
 
 def test_no_grid_charge_without_sign_of_life():
@@ -566,3 +585,115 @@ def test_integration_status_without_evcc_is_unchanged():
     iface = EvccInterface()
     iface.set_request(evcc.REQUEST_HOLD)  # no sign of life
     assert _status_sensor(iface).native_value == "charging"
+
+
+# --- planned transition at the end of an evcc request --------------------------
+
+from custom_components.omnibattery.control.relay_guard import RelayGuard  # noqa: E402
+
+
+def _handover_ctrl(previous_power, *, shaving=False):
+    ctrl = SimpleNamespace(
+        previous_power=previous_power,
+        _evcc_handover_until=None,
+        _capacity_protection_active=shaving,
+        _capacity_protection_status={"action": "shaving" if shaving else "idle"},
+        _icp_excluded_protection_w=0.0,
+    )
+    ChargeDischargeController._start_evcc_handover(ctrl)
+    return ctrl
+
+
+def test_handover_blocks_small_engage_from_idle():
+    ctrl = _handover_ctrl(0.0)
+    assert ChargeDischargeController._apply_evcc_handover(ctrl, 40.0) == 0
+    assert ChargeDischargeController._apply_evcc_handover(ctrl, -60.0) == 0
+    assert ChargeDischargeController._apply_evcc_handover(ctrl, 150.0) == 150.0
+
+
+def test_handover_blocks_small_direction_flip_but_not_a_running_charge():
+    ctrl = _handover_ctrl(600.0)
+    assert ChargeDischargeController._apply_evcc_handover(ctrl, -40.0) == 0
+    assert ChargeDischargeController._apply_evcc_handover(ctrl, 40.0) == 40.0
+
+
+def test_handover_never_blocks_peak_shaving():
+    ctrl = _handover_ctrl(0.0, shaving=True)
+    assert ChargeDischargeController._apply_evcc_handover(ctrl, -60.0) == -60.0
+
+
+def test_handover_ends_after_its_window():
+    ctrl = _handover_ctrl(0.0)
+    ctrl._evcc_handover_until -= evcc.HANDOVER_S + 1
+    assert ChargeDischargeController._apply_evcc_handover(ctrl, 40.0) == 40.0
+
+
+def _guard():
+    g = RelayGuard()
+    g.configure(enabled=True, min_off_s=60, direction_lock_s=90, engage_margin_w=0,
+                bypass_error_w=200, budget_per_hour=30)
+    return g
+
+
+def test_planned_transition_does_not_bypass_the_relay_guard():
+    g = _guard()
+    g.observe(1800, 0.0)
+    d = g.filter(1000, 1500, previous_power=1800, min_charge_w=30, min_discharge_w=30,
+                 peak_bypass=False, stale_recalc=False, now=5.0)
+    assert d.reason == "bypass_error"
+    d = g.filter(1000, 1500, previous_power=1800, min_charge_w=30, min_discharge_w=30,
+                 peak_bypass=False, stale_recalc=False, now=6.0, planned_transition=True)
+    assert d.reason == "pass"
+    # a peak still overrides everything
+    d = g.filter(-500, 1500, previous_power=0, min_charge_w=30, min_discharge_w=30,
+                 peak_bypass=True, stale_recalc=False, now=7.0, planned_transition=True)
+    assert d.reason == "bypass_peak"
+
+
+def test_grid_charge_1800w_then_normal_switches_the_relay_at_most_once():
+    """Field case: grid charge 1800 W for ~90 s, then "normal" (house 300 W,
+    no PV). The PD (incremental, Kp 0.35, max step 800 W) takes over the
+    running charge. At most one mode change and no bypass_error."""
+    ctrl, writes = _gc_controller(power=1800, limit=7000)
+    guard = _guard()
+    house, kp, target, max_step = 300.0, 0.35, 20.0, 800.0
+    clock = {"t": 0.0}
+    commands, reasons = [], []
+    with patch("custom_components.omnibattery.time.monotonic", side_effect=lambda: clock["t"]):
+        # grid charge: 18 cycles of 5 s
+        for i in range(18):
+            guard.observe(ctrl.previous_power, clock["t"])
+            grid = house + ctrl.previous_power
+            assert _run(ctrl, grid=grid, now=Q + timedelta(minutes=1, seconds=5 * i)) is True
+            commands.append(ctrl.previous_power)
+            clock["t"] += 5
+        ctrl._evcc.set_request(evcc.REQUEST_NORMAL)
+        ctrl._capacity_protection_active = False
+        ctrl._capacity_protection_status = {"action": "idle"}
+        ctrl._icp_excluded_protection_w = 0.0
+        # normal: 20 PD cycles of 2 s
+        for i in range(20):
+            guard.observe(ctrl.previous_power, clock["t"])
+            grid = house + ctrl.previous_power
+            if i == 0:
+                assert _run(ctrl, grid=grid, now=Q + timedelta(minutes=3)) is False
+            error = grid - target
+            step = max(-max_step, min(max_step, -kp * error))
+            requested = ctrl.previous_power + step
+            if 0 < requested < 30 or -30 < requested < 0:
+                requested = 0.0  # minimum power stage
+            requested = ChargeDischargeController._apply_evcc_handover(ctrl, requested)
+            d = guard.filter(requested, error, previous_power=ctrl.previous_power,
+                             min_charge_w=30, min_discharge_w=30, peak_bypass=False,
+                             stale_recalc=False, now=clock["t"],
+                             planned_transition=ChargeDischargeController._evcc_handover_active(ctrl))
+            reasons.append(d.reason)
+            ctrl.previous_power = d.power
+            commands.append(d.power)
+            clock["t"] += 2
+    signs = [(p > 0) - (p < 0) for p in commands]
+    changes = sum(1 for a, b in zip(signs, signs[1:]) if a != b)
+    assert changes <= 1, commands
+    assert "bypass_error" not in reasons
+    assert commands[-1] == 0
+    assert writes[-1] == (1800, 0)  # the end itself wrote nothing

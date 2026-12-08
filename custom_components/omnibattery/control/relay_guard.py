@@ -44,6 +44,8 @@ Specification gaps and decisions:
     untouched, counted in ``stale_blocked_today``). It used to pass unchecked,
     so a timer cycle re-engaged a 30 W discharge while ``min_off`` ran.
     Shut-offs and continuing pass; the peak bypass still wins.
+  - ``planned_transition`` (evcc interface): the step at the end of an evcc
+    request is planned; a large error does not bypass the guard then.
   - ``error_persist_s`` > 0: a large error counts for the error bypass only
     after it has stood for that long. ``error_debounced_today`` counts the
     episodes in which a large error was held back at least once.
@@ -148,7 +150,8 @@ class RelayGuard:
     def filter(self, requested: float, error: float, *, previous_power: float,
                min_charge_w: float, min_discharge_w: float, peak_bypass: bool,
                stale_recalc: bool, now: float, stale_strict: bool = False,
-               error_persist_s: float = 0.0) -> GuardDecision:
+               error_persist_s: float = 0.0,
+               planned_transition: bool = False) -> GuardDecision:
         if not self._enabled:
             return self._result(requested, "disabled")
         req, prev = _sign(requested), _sign(previous_power)
@@ -160,6 +163,10 @@ class RelayGuard:
         if peak_bypass:
             return self._result(requested, "bypass_peak")
         large_error = self._large_error(error, now, error_persist_s)
+        if planned_transition:
+            # FORK: a power step the controller caused itself (end of an evcc
+            # request) is no load step: it does not bypass the guard.
+            large_error = False
         if req == 0 or req == prev:
             return self._result(requested,
                                 "bypass_error" if large_error else "pass")

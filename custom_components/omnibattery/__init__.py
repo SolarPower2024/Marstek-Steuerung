@@ -3623,8 +3623,14 @@ class ChargeDischargeController:
         self._active_discharge_batteries = []
         self._active_charge_batteries = list(charging)
 
-    async def _end_evcc_grid_charge(self) -> None:
-        """FORK: stop a running grid charge and hand the batteries to the PD."""
+    async def _end_evcc_grid_charge(self, *, stop: bool = False) -> None:
+        """FORK: end a running grid charge and hand the batteries to the PD.
+
+        Default: the running charge command stays and the PD takes it over
+        from there (it steps the charge down, or keeps a PV surplus charge),
+        so the relay is not switched off and straight on again. ``stop``
+        (a peak above the limit) sets the batteries to 0 at once.
+        """
         evcc = getattr(self, "_evcc", None)
         if evcc is None:
             return
@@ -3634,10 +3640,50 @@ class ChargeDischargeController:
             evcc.grid_charge_limited_by = None
             return
         evcc.grid_charge_running = False
-        for coordinator in ChargeDischargeController._evcc_grid_charge_batteries(self):
-            await self._set_battery_power(coordinator, 0, 0)
-        ChargeDischargeController._reset_pd_after_evcc(self, 0.0, [])
-        _LOGGER.info("evcc grid charge ended - automatic control resumes")
+        if stop:
+            for coordinator in ChargeDischargeController._evcc_grid_charge_batteries(self):
+                await self._set_battery_power(coordinator, 0, 0)
+            ChargeDischargeController._reset_pd_after_evcc(self, 0.0, [])
+            _LOGGER.info("evcc grid charge stopped for a peak - automatic control resumes")
+            return
+        # Hand over: previous_power keeps the charge command, the PD continues
+        # from it (_reset_pd_after_evcc already ran in the last grid charge cycle).
+        _LOGGER.info(
+            "evcc grid charge ended - automatic control takes over the running %.0fW",
+            float(self.previous_power or 0),
+        )
+
+    def _start_evcc_handover(self) -> None:
+        """FORK: a planned transition at the end of an evcc request."""
+        self._evcc_handover_until = time.monotonic() + _evcc.HANDOVER_S
+
+    def _evcc_handover_active(self) -> bool:
+        """FORK: True shortly after an evcc request (grid_charge, hold) ended.
+
+        The power step it causes is planned: it does not bypass the relay
+        guard and small engages are not sent (``_apply_evcc_handover``).
+        """
+        until = getattr(self, "_evcc_handover_until", None)
+        return until is not None and time.monotonic() < until
+
+    def _apply_evcc_handover(self, new_power):
+        """FORK: right after an evcc request ended, no engage from idle (or
+        direction flip) below ``HANDOVER_MIN_ENGAGE_W``: a few watts of
+        regulation noise are no reason to switch the relay. Peak shaving
+        always passes."""
+        if (
+            not new_power
+            or not ChargeDischargeController._evcc_handover_active(self)
+            or ChargeDischargeController._guard_peak_bypass(self)
+        ):
+            return new_power
+        prev = float(self.previous_power or 0)
+        engage = prev == 0 or (prev > 0) != (new_power > 0)
+        if engage and abs(new_power) < _evcc.HANDOVER_MIN_ENGAGE_W:
+            _LOGGER.debug("evcc handover: no engage at %.0fW", new_power)
+            cycle_trace.put(self, p_evcc_ho=0.0)
+            return 0
+        return new_power
 
     async def _apply_evcc_grid_charge(self, sensor_raw: float, physical: float | None) -> bool:
         """FORK: carry out evcc's request for this cycle.
@@ -3657,6 +3703,11 @@ class ChargeDischargeController:
         if evcc is None:
             return False
         effective = evcc.effective_request(dt_util.utcnow())
+        if (
+            evcc.last_effective in (_evcc.REQUEST_GRID_CHARGE, _evcc.REQUEST_HOLD)
+            and effective != evcc.last_effective
+        ):
+            ChargeDischargeController._start_evcc_handover(self)
         evcc.last_effective = effective
         evcc.hold_mode = None
         if effective == _evcc.REQUEST_HOLD:
@@ -3693,7 +3744,7 @@ class ChargeDischargeController:
             if headroom < 0:
                 # The house alone is above the limit: no grid charge, the PD
                 # shaves the peak as with "hold".
-                await ChargeDischargeController._end_evcc_grid_charge(self)
+                await ChargeDischargeController._end_evcc_grid_charge(self, stop=True)
                 self._evcc_cycle_hold = True
                 evcc.hold_mode = _evcc.HOLD_MODE_PEAKS_ONLY
                 evcc.grid_charge_limited_by = _evcc.LIMITED_PEAK
@@ -6569,6 +6620,11 @@ class ChargeDischargeController:
         # FORK: evcc interface (docs/fork/12-evcc-schnittstelle.md) - a grid
         # charge requested by evcc owns the cycle; hold/normal run the PD.
         if await ChargeDischargeController._apply_evcc_grid_charge(self, sensor_raw, physical):
+            # Keep the grid filter current, so the PD that takes over at the
+            # end starts from today's meter value.
+            self._filter_grid_sample(
+                sensor_raw, 0.0 if not has_new_control_sample else sensor_elapsed_s
+            )
             cycle_trace.put(self, exit="evcc_grid_charge")
             return
 
@@ -7036,6 +7092,8 @@ class ChargeDischargeController:
         # no discharge below the floor. Own switch each, default off.
         new_power = ChargeDischargeController._apply_charge_spike_hold(self, new_power, error)
         new_power = ChargeDischargeController._apply_discharge_floor(self, new_power, error)
+        # FORK: evcc interface - no small engage right after an evcc request ended
+        new_power = ChargeDischargeController._apply_evcc_handover(self, new_power)
         cycle_trace.put(self, p_fix=new_power)
         # FORK: relay guard (docs/fork/02-architektur.md)
         guard = getattr(self, "_relay_guard", None)
@@ -7052,6 +7110,9 @@ class ChargeDischargeController:
                     if getattr(self, _fork_const.CONF_RG_ERROR_DEBOUNCE_ENABLED, False)
                     else 0.0
                 ),
+                # FORK: evcc interface - the step at the end of an evcc request
+                # is planned, not a load step: no error bypass
+                planned_transition=ChargeDischargeController._evcc_handover_active(self),
             )
             if decision.power != new_power:
                 _LOGGER.debug("Relay guard: %s, %.0fW -> %.0fW (remaining %.0fs)",
