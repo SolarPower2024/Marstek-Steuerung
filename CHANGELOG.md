@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.0.3] - Fork
+
+### Changed
+
+- **15-min-Fenster im Panel**: Zeile neu aufgeteilt, damit sie auch auf dem Handy passt. Zeitraum und Restzeit stehen in einer eigenen Zeile unter Titel und Chip, die Zeitmarke hat kein schwebendes Label mehr (Zeitanteil rechts daneben). Die Werte stehen in vier Kacheln (Verbraucht, Ø bisher, Limit, Rest-Ø möglich), zwei je Reihe bei schmaler Karte, sonst vier. „jetzt erlaubt“ heißt jetzt „Rest-Ø möglich“, weil der Wert der mögliche Durchschnitt für den Rest des Viertels ist und deutlich über dem Limit liegen kann. Keine Änderung an der Regelung.
+
 ## [2.0.2] - Fork
 
 ### Added

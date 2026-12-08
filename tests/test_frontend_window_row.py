@@ -41,3 +41,13 @@ def test_all_languages_have_the_row_texts():
     src = _src()
     for key in ("winTitle:", "winFree:", "winCollecting:", "winAllowed:", "winLeft:", "winDirect:"):
         assert src.count(key) == 6, key
+
+
+def test_mobile_layout_uses_tiles_and_no_floating_pace_label():
+    src = _src()
+    build = _body(src, "_buildDiagBody() {", "_patchWindowRow(so) {")
+    assert build.count('class="win-k"') == 4
+    assert 'class="num win-share"' in build
+    assert ".win-pace::after" not in src
+    assert "@container win-row (min-width: 560px)" in src
+    assert 'winAllowed: "Rest-Ø möglich"' in src
