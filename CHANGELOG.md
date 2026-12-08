@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.0.2] - Fork
+
+### Added
+
+- **15-min-Fenster im Panel**: Bei eingeschaltetem Schalter `peak_window_15min_enabled` und Peak Shaving zeigt die Karte „Systemstatus“ eine zusätzliche Zeile mit Restzeit des Viertels, noch freier Energie (kWh), einem Balken für den Bezug im Verhältnis zum Viertelbudget (Limit × 15 min), einer Zeitmarke sowie Limit und aktuell erlaubtem Bezug. Solange das Viertel nicht vertrauenswürdig ist, steht dort „Sammelt Daten“. Neue Statuswerte `window_limit_w` und `window_quarter_start`. Keine Änderung an der Regelung.
+
 ## [2.0.1] - Fork
 
 ### Added

@@ -117,6 +117,7 @@ class GridView:
         self._win_prev_w: float | None = None
         self._win_valid = False
         self._win_cap_w: float | None = None
+        self._win_limit_w: float | None = None
 
     def configure(self, *, physical_entity, physical_inverted,
                   limit_entity, limit_margin_pct) -> None:
@@ -197,6 +198,7 @@ class GridView:
         self._win_import_kwh = 0.0
         self._win_valid = False
         self._win_cap_w = None
+        self._win_limit_w = None
 
     def _window_gap(self) -> None:
         """An unusable reading: the quarter's sum is no longer complete."""
@@ -236,6 +238,7 @@ class GridView:
         is from an earlier quarter.
         """
         self._win_cap_w = None
+        self._win_limit_w = limit_w if limit_w > 0 else None
         if (not self._win_valid or self._win_quarter is None
                 or self._win_sample_at is None or limit_w <= 0):
             return limit_w
@@ -251,6 +254,11 @@ class GridView:
             "window_valid": self._win_valid,
             "window_import_kwh": round(self._win_import_kwh, 3) if self._win_valid else None,
             "window_cap_w": round(self._win_cap_w) if self._win_cap_w is not None else None,
+            # FORK: panel row (budget = limit x 15 min, quarter clock)
+            "window_limit_w": round(self._win_limit_w) if self._win_limit_w is not None else None,
+            "window_quarter_start": (
+                self._win_quarter.isoformat() if self._win_quarter is not None else None
+            ),
         }
 
     def physical_is_new(self) -> bool:

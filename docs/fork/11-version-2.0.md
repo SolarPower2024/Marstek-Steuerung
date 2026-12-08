@@ -25,6 +25,20 @@ Nicht übernommen: „Maximum Grid Import“ als Ersatz des Peak-Limits (GridVie
 - Mit Schalter und gültigem Viertel ersetzt `window_cap_w(limit, …)` das Limit: `(limit × 900 s − bisheriger Bezug) / Restzeit`, in den ersten und letzten 30 s höchstens das Limit.
 - Viertel werden in UTC gezählt; bei Zeitzonen mit ganzen oder halben Stunden Versatz stimmen sie mit den lokalen Vierteln überein.
 
+### Anzeige im Panel (ab 2.0.2)
+
+Bei eingeschaltetem Schalter und eingeschaltetem Peak Shaving zeigt die Karte „Systemstatus“ unter dem Integrationsstatus eine Zeile „15-min-Fenster“:
+
+| Element | Bedeutung |
+| --- | --- |
+| Uhrzeit | laufendes Viertel und Restzeit |
+| Chip | noch freie Energie bis Viertelende: `limit × 900 s − bisheriger Bezug`; grün, gelb ab 85 % verbraucht oder wenn das erlaubte Limit unter 30 % des Limits liegt, rot bei 100 % |
+| Balken | bisheriger Bezug im Verhältnis zum Budget `limit × 15 min` |
+| Marke | zeitlicher Fortschritt des Viertels; Balken rechts davon = über Plan |
+| Fußzeile | Verbraucht/Budget, Mittel bisher, Limit, jetzt erlaubt (`window_cap_w`) |
+
+Ist das Viertel nicht vertrauenswürdig, zeigt der Chip „Sammelt Daten“ und es gilt das normale Limit. Die Werte kommen aus dem Attribut `capacity_protection` des Sensors Integrationsstatus; dafür liefert `GridView.window_status()` zusätzlich `window_limit_w` (Limit vor dem Fenster) und `window_quarter_start` (Beginn des Viertels, ISO).
+
 ## Relais-Fixes
 
 Jeder Fix hat einen eigenen Schalter (Standard aus) und einen Tageszähler im Sensor „Relais-Schutz“. Das Attribut `fixes` listet die eingeschalteten. Rückbau: Schalter aus, das Verhalten ist dann wie in 1.6.1.4.
