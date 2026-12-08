@@ -1087,7 +1087,9 @@
           "no_charge_slot": "No-Charge Window",
           "charging": "Charging",
           "discharging": "Discharging",
-          "balanced": "Standby"
+          "balanced": "Standby",
+          "evcc_grid_charge": "evcc grid charging",
+          "evcc_hold": "evcc hold"
         }
       },
       "weekly_full_charge": {

@@ -523,3 +523,46 @@ def test_status_sensor():
     assert attrs["grid_charge_limited_by"] == "peak_limit"
     assert attrs["heartbeat"] == "ok"
     assert attrs["limit_written_at"] == Q
+
+
+# --- integration status ----------------------------------------------------------
+
+def _status_sensor(iface, *, cp_action=None):
+    from custom_components.omnibattery.sensor import IntegrationStatusSensor
+
+    ctrl = SimpleNamespace(
+        _evcc=iface,
+        manual_mode_enabled=False,
+        weekly_full_charge_enabled=False,
+        get_charge_blockers=lambda _c=None: {},
+        get_discharge_blockers=lambda _c=None: {},
+        coordinators=[],
+        _capacity_protection_active=cp_action is not None,
+        _capacity_protection_status={"action": cp_action},
+        _backup_cooldown_until={},
+        _manual_slot_owned=set(),
+        first_execution=False,
+        previous_power=1000.0,
+    )
+    return IntegrationStatusSensor(None, None, ctrl)
+
+
+def test_integration_status_shows_evcc_grid_charge():
+    iface = EvccInterface()
+    iface.grid_charge_running = True
+    assert _status_sensor(iface, cp_action="conserving").native_value == "evcc_grid_charge"
+
+
+def test_integration_status_shows_evcc_hold_unless_shaving():
+    iface = EvccInterface()
+    iface.set_request(evcc.REQUEST_HOLD)
+    with patch("custom_components.omnibattery.sensor.dt_util.utcnow", return_value=Q + timedelta(minutes=1)):
+        iface.record_limit_write(Q)
+        assert _status_sensor(iface, cp_action="conserving").native_value == "evcc_hold"
+        assert _status_sensor(iface, cp_action="shaving").native_value == "peak_shaving"
+
+
+def test_integration_status_without_evcc_is_unchanged():
+    iface = EvccInterface()
+    iface.set_request(evcc.REQUEST_HOLD)  # no sign of life
+    assert _status_sensor(iface).native_value == "charging"

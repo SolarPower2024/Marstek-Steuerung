@@ -1053,7 +1053,9 @@
           "no_charge_slot": "Franja sin Carga",
           "charging": "Cargando",
           "discharging": "Descargando",
-          "balanced": "En standby"
+          "balanced": "En standby",
+          "evcc_grid_charge": "Carga desde red evcc",
+          "evcc_hold": "Mantener evcc"
         }
       },
       "weekly_full_charge": {

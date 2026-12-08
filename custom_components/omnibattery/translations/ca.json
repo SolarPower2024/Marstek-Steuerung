@@ -1053,7 +1053,9 @@
           "no_charge_slot": "Franja sense Càrrega",
           "charging": "Carregant",
           "discharging": "Descarregant",
-          "balanced": "En standby"
+          "balanced": "En standby",
+          "evcc_grid_charge": "Càrrega de xarxa evcc",
+          "evcc_hold": "Mantenir evcc"
         }
       },
       "weekly_full_charge": {

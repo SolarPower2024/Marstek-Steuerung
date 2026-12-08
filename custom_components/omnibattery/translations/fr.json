@@ -1053,7 +1053,9 @@
           "no_charge_slot": "Plage sans Charge",
           "charging": "Charge",
           "discharging": "Décharge",
-          "balanced": "En veille"
+          "balanced": "En veille",
+          "evcc_grid_charge": "Charge réseau evcc",
+          "evcc_hold": "Maintien evcc"
         }
       },
       "weekly_full_charge": {

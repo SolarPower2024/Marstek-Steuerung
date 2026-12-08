@@ -1053,7 +1053,9 @@
           "no_charge_slot": "Laad-Blokkeervenster",
           "charging": "Laden",
           "discharging": "Ontladen",
-          "balanced": "Standby"
+          "balanced": "Standby",
+          "evcc_grid_charge": "evcc-laden van net",
+          "evcc_hold": "evcc-vasthouden"
         }
       },
       "weekly_full_charge": {

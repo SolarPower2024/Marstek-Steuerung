@@ -1099,7 +1099,9 @@
           "no_charge_slot": "Lade-Sperrzeit",
           "charging": "Laden",
           "discharging": "Entladen",
-          "balanced": "Standby"
+          "balanced": "Standby",
+          "evcc_grid_charge": "evcc-Netzladen",
+          "evcc_hold": "evcc-Halten"
         }
       },
       "weekly_full_charge": {

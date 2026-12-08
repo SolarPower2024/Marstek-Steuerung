@@ -9,6 +9,7 @@
   - **Netzladen**: Die Steuerung lädt selbst mit der Netzladeleistung, ohne manuelle Steuerung oder Betriebsmodus. Grenzen: Max-SoC, Ladeleistung der Batterie, Phasenlimit und mit Peak Shaving das (15-min-)Peak-Limit für den Netzbezug inklusive Ladung; die Ladeleistung wird dafür gekürzt, nicht nur pausiert. Liegt schon die Hauslast über dem Limit, deckt die Batterie die Spitze.
   - **Halten**: Kein Entladen außer für Spitzen über dem Limit, Laden aus PV-Überschuss bleibt erlaubt. Ersetzt das Hochsetzen der SoC-Schwelle auf 100 %; die eingestellte Schwelle bleibt unverändert. Ohne Peak Shaving: Entladesperre.
   - **Lebenszeichen**: evcc schreibt das Peak-Limit mindestens einmal je Viertelstunde, auch mit gleichem Wert; gezählt wird der Zeitpunkt des Schreibens. Bis 2 Minuten in die nächste Viertelstunde zählt ein Schreiben aus der vorigen noch, optional kürzere Frist (`evcc_heartbeat_timeout_min`, Standard 0 = aus). Ohne Lebenszeichen und nach einem Start bis zum ersten Schreiben wirkt jede Anforderung wie `normal`; Peak Shaving läuft mit dem eingestellten Limit weiter.
+  - Integrationsstatus (und Panel) zeigt **„evcc-Netzladen“** bzw. **„evcc-Halten“**, damit sichtbar ist, dass der PD-Regler beim Netzladen aussetzt.
   - Diagnosesensor **evcc-Schnittstelle** (`no_evcc` / `normal` / `grid_charge` / `hold`) mit Anforderung, Lebenszeichen, letzter Schreibzeit und Grund einer gekürzten Netzladung (`grid_charge_limited_by`).
 
 ## [2.0.0] - Fork
