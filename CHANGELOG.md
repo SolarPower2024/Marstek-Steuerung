@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.0.4] - Fork
+
+### Fixed
+
+- **evcc: kein Relais-Klappern am Ende von Netzladen oder Halten.** Bisher setzte das Ende von `grid_charge` die Batterie auf 0 W, und der Regler schaltete im selben Zyklus mit wenigen Watt wieder ein; der Leistungssprung löste außerdem `bypass_error` am Relais-Schutz aus. Jetzt übernimmt der Regler die laufende Ladung und fährt sie herunter (höchstens ein Moduswechsel). Für 60 s nach dem Ende einer evcc-Anforderung (`grid_charge` oder `hold`) gilt der Sprung als geplanter Übergang: kein Fehler-Bypass am Relais-Schutz und kein Einschalten oder Richtungswechsel unter 100 W. Peak Shaving geht vor; bei einer Spitze über dem Limit stoppt das Netzladen weiterhin sofort.
+
 ## [2.0.3] - Fork
 
 ### Changed
