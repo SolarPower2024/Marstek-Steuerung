@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.0.5] - Fork
+
+### Fixed
+
+- **Dreiphasen-Schutz schaltet die Batterie nicht mehr am Relais-Schutz vorbei ein.** Die Phasen-Prüfung (`_apply_phase_safety_review`) nahm bei einem Befehl von 0 W die gemessene Leistung als Wunsch und schrieb sie zurück. Direkt nach einem eigenen 0-W-Befehl (z. B. Kapazitätsschutz stoppt die Ladung) zeigt die Messung aber nur das 1–3 s lange Herunterfahren des Wechselrichters. Das Zurückschreiben schaltete Laden bzw. Entladen sofort wieder ein, ohne Mindest-Aus-Zeit und Schaltbudget, und das Relais klapperte im Sekundentakt. Jetzt gilt nach einem eigenen 0-W-Befehl 0 W als Wunsch (das ist bereits die stärkste Begrenzung). Ohne eigenen Befehl, etwa nach einem Neustart, begrenzt die Prüfung einen laufenden Akku weiter anhand der Messung. Laufende Befehle werden wie bisher auf das Phasenlimit begrenzt.
+
 ## [2.0.4] - Fork
 
 ### Fixed

@@ -5380,7 +5380,18 @@ class ChargeDischargeController:
                 value = charge if is_charging else discharge
                 source = "cmd"
                 delivered = None
-                if value <= 0:
+                # FORK: kein Messwert-Fallback, wenn diese Steuerung selbst 0 W
+                # befohlen hat. Die Messung zeigt dann nur das Herunterfahren
+                # (1-3 s Nachlauf); sie zurückzuschreiben schaltet das Relais am
+                # RelayGuard vorbei wieder ein. 0 W ist bereits die stärkste
+                # Begrenzung. Ohne eigenen Befehl (z. B. nach einem Neustart)
+                # bleibt der Fallback, damit ein laufender Akku begrenzt wird.
+                own_idle = (
+                    getattr(self, "_last_commanded_net_sign", {}).get(coordinator) == 0
+                )
+                if value <= 0 and own_idle:
+                    source = "idle"
+                elif value <= 0:
                     delivered = self._coordinator_delivered_power(coordinator)
                     if delivered is not None and (
                         delivered > 0 if is_charging else delivered < 0
