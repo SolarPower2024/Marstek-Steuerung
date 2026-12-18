@@ -238,6 +238,77 @@ def test_phase_safety_review_stores_signed_allocated_power():
     assert controller._phase_safety_pending is False
 
 
+def _phase_review_controller(battery, calls, **extra):
+    async def _set_battery_power(coordinator, charge, discharge):
+        calls.append((coordinator, charge, discharge))
+
+    return SimpleNamespace(
+        coordinators=[battery],
+        _phase_power_limiter=SimpleNamespace(enabled=True),
+        _power_distribution=SimpleNamespace(
+            _distribute_power_by_limits=lambda total, selected, is_charging: {
+                selected[0]: total
+            },
+        ),
+        _coordinator_delivered_power=ChargeDischargeController._coordinator_delivered_power,
+        _set_battery_power=_set_battery_power,
+        _phase_safety_pending=True,
+        previous_power=0,
+        **extra,
+    )
+
+
+@pytest.mark.parametrize("measured", [106.0, -106.0])
+def test_phase_safety_review_does_not_reengage_after_own_idle_command(measured):
+    """Ramp-down after our own 0 W command must not be written back as a command.
+
+    Field case: capacity protection commands 0 W, the inverter still reports
+    ~106 W while ramping down, and the phase review replayed that as a new
+    charge command past the relay guard (relay toggled every 1-2 s).
+    """
+    battery = FakeCoordinator("L3 battery", PHASE_L3)
+    battery.data["battery_power"] = measured
+    calls = []
+    controller = _phase_review_controller(
+        battery, calls, _last_commanded_net_sign={battery: 0}
+    )
+
+    asyncio.run(ChargeDischargeController._apply_phase_safety_review(controller))
+
+    assert calls == []
+    assert controller.previous_power == 0
+    assert controller._phase_safety_pending is False
+
+
+def test_phase_safety_review_keeps_measured_fallback_without_own_command():
+    """After a restart (no own command yet) a running battery is still limited."""
+    battery = FakeCoordinator("L3 battery", PHASE_L3)
+    battery.data["battery_power"] = 800.0
+    calls = []
+    controller = _phase_review_controller(
+        battery, calls, _last_commanded_net_sign={}
+    )
+
+    asyncio.run(ChargeDischargeController._apply_phase_safety_review(controller))
+
+    assert calls == [(battery, 800.0, 0)]
+
+
+def test_phase_safety_review_still_limits_running_command_after_idle_sign():
+    """A live command is replayed as before, the fix only affects 0 W commands."""
+    battery = FakeCoordinator("L3 battery", PHASE_L3)
+    battery.commanded_charge_power = 400
+    battery.data["battery_power"] = 380.0
+    calls = []
+    controller = _phase_review_controller(
+        battery, calls, _last_commanded_net_sign={battery: 1}
+    )
+
+    asyncio.run(ChargeDischargeController._apply_phase_safety_review(controller))
+
+    assert calls == [(battery, 400, 0)]
+
+
 def test_phase_budgets_never_exceed_configured_current_limit():
     budgets = calculate_phase_budgets(2.82, -3.275362318840579, 9)
 
