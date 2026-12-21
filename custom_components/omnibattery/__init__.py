@@ -3091,6 +3091,15 @@ class ChargeDischargeController:
             else ChargeDischargeController._eeg_intended_import(self)
         )
         uncovered_load = estimated_house_load - (eeg_import or 0.0)
+        # FORK 2.0.6: with the 15-minute window a short peak passes while the
+        # quarter has budget; the load itself is this cycle's limit then.
+        configured_limit = limit
+        waiting = physical_actual is not None and ChargeDischargeController._peak_window_wait(
+            self, estimated_house_load, limit
+        )
+        if waiting:
+            limit = estimated_house_load
+        self._capacity_protection_status["peak_waiting"] = waiting
 
         soc_protected = ChargeDischargeController._capacity_protection_soc_below(self, avg_soc)
         effective_threshold = ChargeDischargeController._capacity_protection_effective_soc_threshold(self)  # FORK
@@ -3144,15 +3153,14 @@ class ChargeDischargeController:
                 peak_exit_hold = False
                 if self.previous_power != 0:
                     peak_exit_hold = ChargeDischargeController._peak_exit_hold_active(self)  # FORK: review 2/7
-                    # FORK 2.0 (J): a running charge rides out a short spike at
-                    # minimum power instead of being force-idled.
-                    spike = ChargeDischargeController._is_load_spike(
-                        self, uncovered_load - original_target
-                    )
-                    self._cp_spike_stop_request = spike
+                    # FORK 2.0 (J): a running charge rides out a short import at
+                    # minimum power instead of being force-idled. Since 2.0.6 any
+                    # import counts, not only a load spike: passing clouds stopped
+                    # and restarted the charge at a few watts of import.
+                    self._cp_spike_stop_request = self.previous_power > 0
                     spike_hold = (
                         not peak_exit_hold
-                        and ChargeDischargeController._charge_spike_hold_active(self, spike)
+                        and ChargeDischargeController._charge_spike_hold_active(self, True)
                     )
                     if spike_hold:
                         # The PD must see the spike to step the charge down; with
@@ -3276,7 +3284,7 @@ class ChargeDischargeController:
             effective_threshold
             + (getattr(self, "capacity_protection_soc_hysteresis", 0) or 0)
         )
-        self._capacity_protection_status["peak_limit"] = limit
+        self._capacity_protection_status["peak_limit"] = configured_limit
         ChargeDischargeController._update_peak_cap_diagnostics(  # FORK: upstream #506 diagnostics
             self, estimated_house_load, limit, battery_power
         )
@@ -3293,6 +3301,40 @@ class ChargeDischargeController:
             self.capacity_protection_excluded_devices
         )
         return active_target, sensor_actual
+
+    def _peak_window_wait(self, house_load: float, limit: float) -> bool:
+        """FORK 2.0.6: let a peak pass for up to PEAK_WINDOW_WAIT_S.
+
+        The 15-minute window treats a peak as if it lasted to the end of the
+        quarter, so the battery used to engage at the first sample although
+        the quarter had plenty of budget. Waits only with the window switch
+        on, a trusted quarter and a battery that is not discharging yet, and
+        only while it could still make up for the wait. Re-arms when the load
+        is back under the limit.
+        """
+        if house_load <= limit:
+            self._peak_wait_since = None
+            return False
+        view = getattr(self, "_grid_view", None)
+        if (
+            view is None
+            or not getattr(self, _fork_const.CONF_PEAK_WINDOW_15MIN_ENABLED, False)
+            or (self.previous_power or 0) < 0
+        ):
+            return False
+        now = time.monotonic()
+        since = getattr(self, "_peak_wait_since", None)
+        if since is None:
+            self._peak_wait_since = since = now
+        left_s = _fork_const.PEAK_WINDOW_WAIT_S - (now - since)
+        if left_s <= 0:
+            return False
+        max_shave_w = _fork_const.PEAK_WINDOW_RESERVE_FACTOR * float(
+            getattr(self, "max_discharge_capacity", 0) or 0
+        )
+        return view.window_can_wait(
+            house_load, left_s + _fork_const.PEAK_WINDOW_RAMP_S, max_shave_w
+        )
 
     def _eeg_intended_import(self) -> float | None:
         """FORK 2.0.6: grid import (W) the EEG grid target asks for.

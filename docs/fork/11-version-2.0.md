@@ -25,6 +25,16 @@ Nicht übernommen: „Maximum Grid Import“ als Ersatz des Peak-Limits (GridVie
 - Mit Schalter und gültigem Viertel ersetzt `window_cap_w(limit, …)` das Limit: `(limit × 900 s − bisheriger Bezug) / Restzeit`, in den ersten und letzten 30 s höchstens das Limit.
 - Viertel werden in UTC gezählt; bei Zeitzonen mit ganzen oder halben Stunden Versatz stimmen sie mit den lokalen Vierteln überein.
 
+### Wartezeit bei kurzen Spitzen (ab 2.0.6)
+
+`window_cap_w` behandelt eine Spitze so, als dauere sie bis zum Viertelende. Deshalb wartet der Kapazitätsschutz bis zu 30 s, bevor er entlädt (`peak_waiting` im Attribut `capacity_protection`). Gewartet wird nur, wenn
+
+- das Viertel vertrauenswürdig ist,
+- die Batterie noch nicht entlädt und
+- sie das Versäumte noch ausgleichen kann: `(Last − window_cap_w) × Rest / (Rest − Wartezeit − 10 s) ≤ 80 %` der Entladeleistung, bei mindestens 30 s verbleibender Zeit danach.
+
+Die Bedingung wird in jedem Zyklus neu geprüft. Fällt die Last unter das Limit, beginnt die Wartezeit bei der nächsten Spitze neu.
+
 ### Anzeige im Panel (ab 2.0.2)
 
 Bei eingeschaltetem Schalter und eingeschaltetem Peak Shaving zeigt die Karte „Systemstatus“ unter dem Integrationsstatus eine Zeile „15-min-Fenster“:
@@ -49,7 +59,7 @@ Jeder Fix hat einen eigenen Schalter (Standard aus) und einen Tageszähler im Se
 |---|---|---|
 | `relay_guard_stale_strict_enabled` | Timer-Zyklus ohne neuen Zählerwert: kein Einschalten aus dem Stillstand, kein Richtungswechsel. Abschalten und Weiterlaufen bleiben erlaubt, Peak-Bypass geht vor. | `stale_blocked_today` |
 | `relay_guard_error_debounce_enabled` | `|error| ≥ pd_guard_bypass_error` zählt erst nach 15 s ununterbrochenem Anstehen als Bypass-Grund. Liegt zwischen zwei bewerteten Zyklen mehr als 15 s (Totband, Timer-Zyklus, Zwangs-Idle), beginnt die Wartezeit neu. | `error_debounced_today` (Episoden) |
-| `charge_spike_hold_enabled` | Laufende Ladung, die wegen einer Bezugsspitze (Sprung > max(200 W, 3× Totband)) stoppen oder kippen soll, bleibt bis 30 s auf Mindestladeleistung. Im Kapazitätsschutz „conserving“ entfällt dann das Zwangs-Idle und der Regler sieht das normale Ziel, damit er die Ladung auf die Mindestleistung herunterfährt. Danach geht der Stopp durch; neu scharf erst, wenn die Ladung wieder normal läuft. Nie bei Peak Shaving. | `charge_spike_holds_today` |
+| `charge_spike_hold_enabled` | Laufende Ladung, die wegen einer Bezugsspitze (Sprung > max(200 W, 3× Totband)) stoppen oder kippen soll, bleibt bis 30 s auf Mindestladeleistung. Im Kapazitätsschutz „conserving“ entfällt dann das Zwangs-Idle und der Regler sieht das normale Ziel, damit er die Ladung auf die Mindestleistung herunterfährt. Danach geht der Stopp durch; neu scharf erst, wenn die Ladung wieder normal läuft. Nie bei Peak Shaving. Ab 2.0.6 gilt der Halt im Kapazitätsschutz „conserving“ für jeden Bezug, nicht nur für Sprünge. | `charge_spike_holds_today` |
 | `discharge_floor_enabled` | Kein Entladebefehl unter 50 W (außer Peak Shaving): bei Fehler ≥ 50 W − Totband wird mit 50 W entladen, sonst 0. Reines Nullsetzen würde den inkrementellen Regler jedes Mal bei 0 neu starten und Bedarf bis etwa 50 W / Kp ungedeckt lassen. | `discharge_floor_today` (Episoden) |
 
 Reihenfolge im Regelzyklus: … Mindestleistung → Relais-Nachlauf → Kapazitätsschutz-Entladesperre → **Spitzen-Halt** → **Entlade-Untergrenze** → Relais-Schutz (mit **Timer-Zyklus-Sperre** und **Fehler-Entprellung**) → Betriebssperren. Im Trace erscheint der Wert nach den beiden neuen Stufen als `p_fix`, eine Timer-Zyklus-Sperre als `rg=stale_block`.
@@ -58,7 +68,7 @@ Ab 2.0.6: Hält der Relais-Nachlauf eine laufende Entladung, setzt die Entlade-U
 
 ## Konstanten
 
-`RG_ERROR_PERSIST_S = 15`, `CHARGE_SPIKE_HOLD_S = 30`, `CHARGE_SPIKE_MIN_W = 200`, `DISCHARGE_FLOOR_W = 50` in `const/integration_const.py`.
+`RG_ERROR_PERSIST_S = 15`, `CHARGE_SPIKE_HOLD_S = 30`, `CHARGE_SPIKE_MIN_W = 200`, `DISCHARGE_FLOOR_W = 50`, `PEAK_WINDOW_WAIT_S = 30`, `PEAK_WINDOW_RAMP_S = 10`, `PEAK_WINDOW_RESERVE_FACTOR = 0.8` in `const/integration_const.py`.
 
 ## Tests
 

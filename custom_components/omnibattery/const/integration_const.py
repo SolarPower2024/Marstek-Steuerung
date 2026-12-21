@@ -518,6 +518,11 @@ CONF_DISCHARGE_FLOOR_ENABLED = "discharge_floor_enabled"
 RG_ERROR_PERSIST_S = 15.0  # a large error must stand this long to bypass the guard
 CHARGE_SPIKE_HOLD_S = 30.0  # a running charge is held at minimum through a spike this long
 CHARGE_SPIKE_MIN_W = 200.0  # import step (or 3x deadband) that counts as a load spike
+# 15-minute window: a peak must last this long before the battery covers it,
+# as long as the battery could still make up for the wait within the quarter.
+PEAK_WINDOW_WAIT_S = 30.0
+PEAK_WINDOW_RAMP_S = 10.0  # until a discharge is fully delivered
+PEAK_WINDOW_RESERVE_FACTOR = 0.8  # share of the discharge power planned for making up
 DISCHARGE_FLOOR_W = 50.0  # no discharge command below this (raised or 0)
 FORK_FLAG_DEFAULTS = {
     CONF_PEAK_WINDOW_15MIN_ENABLED: False,

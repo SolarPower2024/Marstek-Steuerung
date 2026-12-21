@@ -249,6 +249,23 @@ class GridView:
                                        self._win_import_kwh)
         return self._win_cap_w
 
+    def window_can_wait(self, load_w: float, delay_s: float, max_shave_w: float) -> bool:
+        """True if covering a peak may start ``delay_s`` later.
+
+        Worst case: ``load_w`` lasts to the end of the quarter. The quarter's
+        mean still stays at the limit if the battery, starting after the delay,
+        can deliver what is then missing (``max_shave_w``). Uses the cap of the
+        last ``window_limit`` call; False while the quarter is not trusted or
+        too little of it is left.
+        """
+        if self._win_cap_w is None or self._win_quarter is None or self._win_sample_at is None:
+            return False
+        remaining = WINDOW_S - (self._win_sample_at - self._win_quarter).total_seconds()
+        after = remaining - delay_s
+        if after < WINDOW_GUARD_S:
+            return False
+        return (load_w - self._win_cap_w) * remaining / after <= max_shave_w
+
     def window_status(self) -> dict:
         return {
             "window_valid": self._win_valid,

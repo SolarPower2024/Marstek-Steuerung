@@ -1,14 +1,17 @@
-"""FORK 2.0.6: relay hold after a load ends, EEG charging and peak limit.
+"""FORK 2.0.6: relay hold, small imports, short peaks, EEG charging.
 
 1 - The shut-off dwell must survive the 2-4 s in which the inverter still
     delivers its old setpoint, and the discharge floor must not cancel it.
+4 - Below the SOC threshold a short small import must not stop a running charge.
+5 - With the 15-minute window a short peak passes without the battery, as long
+    as the battery could still make up for it within the quarter.
 6 - With the EEG grid target as control sensor, community surplus may charge
     the battery below the SOC threshold too, and the real import including the
     charge stays at or below the peak limit.
 """
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -21,6 +24,7 @@ from custom_components.omnibattery.control.eeg_grid_target import (
     EegGridTargetParams,
     compute,
 )
+from custom_components.omnibattery.control.grid_view import GridView
 from custom_components.omnibattery.sensors.aggregate_sensors import EegGridTargetSensor
 
 from .test_cp_chatter_fixes import _cp_controller
@@ -237,3 +241,126 @@ async def test_sensor_publishes_its_entity_id():
     sensor.entity_id = "sensor.renamed"
     await sensor.async_added_to_hass()
     assert source.entity_id == "sensor.renamed"
+
+
+# --- 4: short clouds below the SOC threshold ----------------------------------
+
+def _cloud_sim(monkeypatch, hold):
+    """Charging 300 W from solar surplus, every 40 s 10 s of 60 W net load."""
+    clock = {"t": 1000.0}
+    monkeypatch.setattr("custom_components.omnibattery.time.monotonic", lambda: clock["t"])
+    ctrl = _cp_controller(previous_power=300.0, ac_power=-300)
+    ctrl.deadband = 40
+    ctrl.min_charge_power = 100
+    setattr(ctrl, c.CONF_CHARGE_SPIKE_HOLD_ENABLED, hold)
+    stops = 0
+    for k in range(150):
+        clock["t"] += 2
+        house = 60.0 if k % 20 >= 15 else -300.0
+        charge = ctrl.previous_power
+        ctrl.coordinators[0].data["ac_power"] = -charge
+        ctrl._capacity_protection_force_idle = False
+        target, sensor = ctrl._apply_capacity_protection(house + charge, active_target=20.0)
+        if ctrl._capacity_protection_force_idle:
+            stops += 1
+            ctrl.previous_power = 0.0
+            continue
+        new = max(0.0, charge - 0.35 * (sensor - target))
+        ctrl.previous_power = ChargeDischargeController._apply_charge_spike_hold(
+            ctrl, new, sensor - target
+        )
+    return stops
+
+
+def test_short_clouds_do_not_stop_the_charge(monkeypatch):
+    assert _cloud_sim(monkeypatch, hold=False) >= 7
+    assert _cloud_sim(monkeypatch, hold=True) == 0
+
+
+# --- 5: short peaks pass while the quarter has budget --------------------------
+
+QUARTER = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+METER = "sensor.meter"
+
+
+def _quarter(monkeypatch, load, *, window=True, max_discharge=1800.0, dt=2):
+    """One quarter with the real GridView and capacity protection.
+
+    ``load(t)`` in W; the battery covers the excess 6 s after "shaving" starts.
+    Returns (time of the first shaving, mean import of the quarter).
+    """
+    clock = {"t": 0.0}
+    monkeypatch.setattr("custom_components.omnibattery.time.monotonic", lambda: clock["t"])
+    monkeypatch.setattr(dt_util, "utcnow", lambda: QUARTER + timedelta(seconds=clock["t"]))
+    states = {}
+    ctrl = _cp_controller(previous_power=0.0, ac_power=0)
+    ctrl.hass = SimpleNamespace(states=states)
+    ctrl.capacity_protection_limit = LIMIT
+    ctrl.max_discharge_capacity = max_discharge
+    setattr(ctrl, c.CONF_PEAK_WINDOW_15MIN_ENABLED, window)
+    ctrl._grid_view = GridView()
+    ctrl._grid_view.configure(
+        physical_entity=METER, physical_inverted=False, limit_entity=None, limit_margin_pct=0
+    )
+    first, energy = None, 0.0
+    queue = [0.0, 0.0, 0.0]
+    for t in range(-20, 900, dt):
+        clock["t"] = float(t)
+        delivered = queue.pop(0)
+        meter = load(max(t, 0)) - delivered
+        now = dt_util.utcnow()
+        states[METER] = SimpleNamespace(
+            state=str(meter), attributes={}, last_reported=now, last_updated=now
+        )
+        physical = ctrl._grid_view.read_physical(states, now)
+        ctrl.coordinators[0].data["ac_power"] = delivered
+        ctrl._apply_capacity_protection(physical, 20.0, physical_actual=physical)
+        status = ctrl._capacity_protection_status
+        shave = 0.0
+        if status["action"] == "shaving":
+            shave = min(max_discharge, max(0.0, load(max(t, 0)) - status["peak_limit"]))
+            first = t if first is None else first
+        ctrl.previous_power = -shave
+        queue.append(shave)
+        if t >= 0:
+            energy += max(0.0, meter) * dt
+    return first, energy / 900
+
+
+@pytest.mark.parametrize("start", [60, 300, 600])
+def test_short_peak_does_not_start_the_battery(monkeypatch, start):
+    def load(t):
+        return 8000 if start <= t < start + 20 else 6500
+    first, mean = _quarter(monkeypatch, load)
+    assert first is None
+    assert mean < LIMIT
+
+
+def test_lasting_peak_is_covered_after_the_wait(monkeypatch):
+    first, mean = _quarter(monkeypatch, lambda t: 7800 if t >= 100 else 6900)
+    assert 128 <= first <= 134
+    assert mean <= LIMIT + 5
+
+
+@pytest.mark.parametrize("start", [0, 40, 200, 500, 700, 780, 840])
+@pytest.mark.parametrize("excess", [300, 800, 1200, 1500])
+def test_wait_never_costs_the_quarter(monkeypatch, start, excess):
+    """Load at the limit all along (no budget), then a peak to the quarter's end."""
+    def load(t):
+        return LIMIT + excess if t >= start else LIMIT
+    _first, waited = _quarter(monkeypatch, load)
+    with monkeypatch.context() as patch:
+        patch.setattr(ChargeDischargeController, "_peak_window_wait", lambda *_a: False)
+        _first, direct = _quarter(patch, load)
+    assert waited <= max(direct, LIMIT) + 5
+
+
+def test_big_peak_without_reserve_is_covered_at_once(monkeypatch):
+    first, _mean = _quarter(monkeypatch, lambda t: 8600 if t >= 100 else 6900)
+    assert first == 100
+
+
+@pytest.mark.parametrize("kw", [{"window": False}, {"max_discharge": 0.0}])
+def test_no_wait_without_window_or_battery_power(monkeypatch, kw):
+    first, _mean = _quarter(monkeypatch, lambda t: 7800 if t >= 100 else 6900, **kw)
+    assert first == 100
