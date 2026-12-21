@@ -11,7 +11,8 @@ zeigen muss, damit der Speicher
 - den eigenen PV-Export immer lädt,
 - nur entlädt, wenn der Überschuss den Hausverbrauch nicht deckt.
 
-Peak Shaving bleibt Aufgabe des Kapazitätsschutzes (realer Netzsensor).
+Peak Shaving bleibt Aufgabe des Kapazitätsschutzes (realer Netzsensor), siehe
+„Zusammenspiel mit dem Kapazitätsschutz“.
 
 ## Formel
 
@@ -38,6 +39,26 @@ Bedarf) und Mindesthaltezeit. Eine ladende Wallbox (über der Schwelle) schaltet
 den Zweig sofort ab, auch während der Haltezeit.
 
 Ohne aktiven Deckel gilt `erlaubt = max(0, überschuss − last)`.
+
+## Zusammenspiel mit dem Kapazitätsschutz (ab 2.0.6)
+
+Gilt nur, wenn Kapazitätsschutz und realer Netzsensor aktiv sind, dieser Sensor
+der aktive Regelsensor ist und EEG-Überschuss vorliegt (`ziel > 0`). Sonst
+bleibt der Kapazitätsschutz unverändert.
+
+- **Unter der SOC-Schwelle** (auch bei fälliger Vollladung und evcc-Halten):
+  Der gewollte EEG-Bezug `ziel` zählt nicht als zu schonende Hauslast. Deckt
+  der Überschuss das Haus, darf geladen werden; Entladen bleibt gesperrt.
+  Deckt er es nicht, bleibt der Akku wie bisher stehen.
+- **Peak-Limit:** Der Regler arbeitet mit der größeren der beiden Abweichungen
+  `Vorgabe − Zielwert` und `realer Bezug − Peak-Limit`. Der Übergang ist
+  stetig, die Ladung wird gekürzt statt ein- und ausgeschaltet. Mit
+  15-min-Fenster gilt dessen Limit.
+- **Hauslast allein über dem Limit:** normales Peak Shaving, auch oberhalb der
+  SOC-Schwelle.
+
+Status im Attribut `capacity_protection`: `eeg_import_w` (gewollter EEG-Bezug)
+und `eeg_peak_capped` (Peak-Limit begrenzt gerade).
 
 ## Umsetzung
 

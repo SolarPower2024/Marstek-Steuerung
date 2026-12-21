@@ -259,13 +259,18 @@ def test_cp_conserving_spike_keeps_charge_and_lets_the_pd_see_it(monkeypatch):
     assert C._apply_charge_spike_hold(ctrl, 0, 1230.0) == 30
 
 
-def test_cp_conserving_small_import_still_force_idles(monkeypatch):
+def test_cp_conserving_small_import_is_held_then_force_idles(monkeypatch):
+    """2.0.6: a few watts of import no longer stop a running charge at once."""
     from .test_cp_chatter_fixes import _cp_controller
 
-    _clock(monkeypatch)
+    clock = _clock(monkeypatch)
     ctrl = _cp_controller(previous_power=30.0, ac_power=-30)
     ctrl.deadband = 40
     setattr(ctrl, CONF_CHARGE_SPIKE_HOLD_ENABLED, True)
+    ctrl._apply_capacity_protection(59.0, active_target=20.0)
+    assert ctrl._capacity_protection_force_idle is False
+    assert ctrl._capacity_protection_block_discharge is True  # reserve untouched
+    clock[0] += 31
     ctrl._apply_capacity_protection(59.0, active_target=20.0)
     assert ctrl._capacity_protection_force_idle is True
 

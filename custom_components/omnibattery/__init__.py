@@ -3083,6 +3083,23 @@ class ChargeDischargeController:
                 sensor_actual + self._excluded_included_adjustment
             ) - battery_power
         self._capacity_protection_status["excluded_peak_excess"] = 0
+        # FORK 2.0.6: the EEG grid target imports community surplus on purpose.
+        # That share is no house load to conserve for; without an active EEG
+        # grid target it is None and nothing changes.
+        eeg_import = (
+            None if physical_actual is None
+            else ChargeDischargeController._eeg_intended_import(self)
+        )
+        uncovered_load = estimated_house_load - (eeg_import or 0.0)
+        # FORK 2.0.6: with the 15-minute window a short peak passes while the
+        # quarter has budget; the load itself is this cycle's limit then.
+        configured_limit = limit
+        waiting = physical_actual is not None and ChargeDischargeController._peak_window_wait(
+            self, estimated_house_load, limit
+        )
+        if waiting:
+            limit = estimated_house_load
+        self._capacity_protection_status["peak_waiting"] = waiting
 
         soc_protected = ChargeDischargeController._capacity_protection_soc_below(self, avg_soc)
         effective_threshold = ChargeDischargeController._capacity_protection_effective_soc_threshold(self)  # FORK
@@ -3121,7 +3138,7 @@ class ChargeDischargeController:
                     "action": "shaving",
                     "original_target": original_target, "adjusted_target": active_target,
                 })
-            elif estimated_house_load > active_target:
+            elif uncovered_load > active_target:
                 # House load is below peak limit but above normal target: hold the
                 # current grid level and stop any existing battery command immediately.
                 # Undo excluded-device adjustment so target aligns with real grid reading
@@ -3136,15 +3153,14 @@ class ChargeDischargeController:
                 peak_exit_hold = False
                 if self.previous_power != 0:
                     peak_exit_hold = ChargeDischargeController._peak_exit_hold_active(self)  # FORK: review 2/7
-                    # FORK 2.0 (J): a running charge rides out a short spike at
-                    # minimum power instead of being force-idled.
-                    spike = ChargeDischargeController._is_load_spike(
-                        self, estimated_house_load - original_target
-                    )
-                    self._cp_spike_stop_request = spike
+                    # FORK 2.0 (J): a running charge rides out a short import at
+                    # minimum power instead of being force-idled. Since 2.0.6 any
+                    # import counts, not only a load spike: passing clouds stopped
+                    # and restarted the charge at a few watts of import.
+                    self._cp_spike_stop_request = self.previous_power > 0
                     spike_hold = (
                         not peak_exit_hold
-                        and ChargeDischargeController._charge_spike_hold_active(self, spike)
+                        and ChargeDischargeController._charge_spike_hold_active(self, True)
                     )
                     if spike_hold:
                         # The PD must see the spike to step the charge down; with
@@ -3242,6 +3258,15 @@ class ChargeDischargeController:
                     "adjusted_target": active_target,
                 })
 
+        self._capacity_protection_status.pop("eeg_import_w", None)
+        self._capacity_protection_status.pop("eeg_peak_capped", None)
+        if eeg_import:
+            self._capacity_protection_status["eeg_import_w"] = round(eeg_import)
+            active_target, sensor_actual = ChargeDischargeController._apply_eeg_peak_cap(
+                self, sensor_actual, active_target, physical_actual,
+                estimated_house_load, limit, original_target, avg_soc,
+            )
+
         # Always keep thresholds up to date
         effective_threshold = ChargeDischargeController._capacity_protection_effective_soc_threshold(self)  # FORK
         self._capacity_protection_status["soc_threshold"] = effective_threshold
@@ -3259,7 +3284,7 @@ class ChargeDischargeController:
             effective_threshold
             + (getattr(self, "capacity_protection_soc_hysteresis", 0) or 0)
         )
-        self._capacity_protection_status["peak_limit"] = limit
+        self._capacity_protection_status["peak_limit"] = configured_limit
         ChargeDischargeController._update_peak_cap_diagnostics(  # FORK: upstream #506 diagnostics
             self, estimated_house_load, limit, battery_power
         )
@@ -3276,6 +3301,88 @@ class ChargeDischargeController:
             self.capacity_protection_excluded_devices
         )
         return active_target, sensor_actual
+
+    def _peak_window_wait(self, house_load: float, limit: float) -> bool:
+        """FORK 2.0.6: let a peak pass for up to PEAK_WINDOW_WAIT_S.
+
+        The 15-minute window treats a peak as if it lasted to the end of the
+        quarter, so the battery used to engage at the first sample although
+        the quarter had plenty of budget. Waits only with the window switch
+        on, a trusted quarter and a battery that is not discharging yet, and
+        only while it could still make up for the wait. Re-arms when the load
+        is back under the limit.
+        """
+        if house_load <= limit:
+            self._peak_wait_since = None
+            return False
+        view = getattr(self, "_grid_view", None)
+        if (
+            view is None
+            or not getattr(self, _fork_const.CONF_PEAK_WINDOW_15MIN_ENABLED, False)
+            or (self.previous_power or 0) < 0
+        ):
+            return False
+        now = time.monotonic()
+        since = getattr(self, "_peak_wait_since", None)
+        if since is None:
+            self._peak_wait_since = since = now
+        left_s = _fork_const.PEAK_WINDOW_WAIT_S - (now - since)
+        if left_s <= 0:
+            return False
+        max_shave_w = _fork_const.PEAK_WINDOW_RESERVE_FACTOR * float(
+            getattr(self, "max_discharge_capacity", 0) or 0
+        )
+        return view.window_can_wait(
+            house_load, left_s + _fork_const.PEAK_WINDOW_RAMP_S, max_shave_w
+        )
+
+    def _eeg_intended_import(self) -> float | None:
+        """FORK 2.0.6: grid import (W) the EEG grid target asks for.
+
+        None unless the EEG grid target is the active control sensor and has a
+        value. 0 without community surplus.
+        """
+        source = getattr(self, "_eeg_grid_target", None)
+        result = getattr(source, "result", None)
+        if result is None or source.entity_id is None:
+            return None
+        if source.entity_id != self.consumption_sensor:
+            return None
+        return max(0.0, float(result.target_w))
+
+    def _apply_eeg_peak_cap(
+        self, sensor_actual: float, active_target: float, physical_actual: float,
+        estimated_house_load: float, limit: float, original_target: float, avg_soc: float,
+    ) -> tuple[float, float]:
+        """FORK 2.0.6: keep the real import at or below the peak limit while the
+        EEG grid target asks for more.
+
+        The controller works on whichever meter leaves less room: the EEG grid
+        target or "real import minus peak limit". Taking the larger error is
+        continuous, so a charge is reduced smoothly instead of toggled. If the
+        house alone exceeds the limit, this is ordinary peak shaving, also
+        above the SOC threshold (the EEG target would hide that peak).
+        """
+        status = self._capacity_protection_status
+        status["eeg_peak_capped"] = False
+        if status.get("action") in ("shaving", "conserving"):
+            return active_target, sensor_actual
+        peak_error = physical_actual - limit
+        if peak_error <= sensor_actual - active_target:
+            return active_target, sensor_actual
+        status["eeg_peak_capped"] = True
+        if estimated_house_load <= limit:
+            return active_target, active_target + peak_error
+        self.set_setpoint_override("capacity_protection", limit, priority=10)
+        active_target = self.compute_active_target()
+        self._capacity_protection_active = True
+        status.update({
+            "active": True, "avg_soc": round(avg_soc, 1),
+            "estimated_house_load": round(estimated_house_load),
+            "action": "shaving",
+            "original_target": original_target, "adjusted_target": active_target,
+        })
+        return active_target, physical_actual
 
     def _update_peak_cap_diagnostics(
         self, estimated_house_load: float, limit: float, battery_power: float
@@ -3420,6 +3527,11 @@ class ChargeDischargeController:
             # else idle. Zeroing alone would restart the incremental PD from 0
             # every cycle and leave demand up to ~floor/Kp uncovered.
             if error is not None and error >= c.DISCHARGE_FLOOR_W - float(getattr(self, "deadband", 0) or 0):
+                return -c.DISCHARGE_FLOOR_W
+            # FORK 2.0.6: the shut-off dwell holds a running discharge at the
+            # minimum power. With a minimum below the floor, zeroing it here
+            # cancelled every hold; keep the relay engaged at the floor.
+            if getattr(self, "_relay_shutoff_since", None) is not None:
                 return -c.DISCHARGE_FLOOR_W
             return 0
         self._floor_in_episode = False
@@ -5810,6 +5922,29 @@ class ChargeDischargeController:
             return 0
         return new_power
 
+    def _dwell_carried_power(self) -> float:
+        """FORK 2.0.6: power (W) the battery still carries at shut-off.
+
+        When a load ends, the discharge command drops within one or two meter
+        samples while the inverter keeps delivering its old setpoint for
+        2-4 s. The meter then shows the DELIVERED power as export; measured
+        against the reduced command it looked like a real surplus, bypassed
+        the dwell and opened the relay. A real surplus is still recognised: the
+        delivered power falls to the hold level within seconds and the
+        remaining export then bypasses the hold. Discharge side only.
+        """
+        carried = abs(self.previous_power)
+        if self.previous_power >= 0:
+            return carried
+        reader = getattr(self, "_measured_battery_power", None)
+        reliable = getattr(self, "_delivered_power_reliable", None)
+        if not callable(reader) or (callable(reliable) and not reliable()):
+            return carried
+        measured = reader()
+        if measured is None or measured >= 0:
+            return carried
+        return max(carried, abs(measured))
+
     def _apply_relay_dwell(self, new_power, error, stale_recalc=False):
         """RELAY ANTI-CHATTER (shut-off dwell).
 
@@ -5853,7 +5988,7 @@ class ChargeDischargeController:
             and self.previous_power != 0
             and (
                 suppressed_flip
-                or abs(error) - abs(self.previous_power)
+                or abs(error) - ChargeDischargeController._dwell_carried_power(self)  # FORK 2.0.6
                 < max(self.deadband * 3, RELAY_COOLDOWN_HOLD_POWER)
             )
         )

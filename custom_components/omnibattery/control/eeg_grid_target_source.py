@@ -110,6 +110,9 @@ class EegGridTargetSource:
         self.hass = hass
         self.entry = entry
         self.result: EegGridTargetResult | None = None
+        # Entity ID of the published sensor (set by the sensor itself, so a
+        # renamed entity is recognised as the control sensor too).
+        self.entity_id: str | None = None
         self.last_calculated = None
         # Brake state; deliberately not persisted (a restart decides freely).
         self._forecast_prev: bool | None = None

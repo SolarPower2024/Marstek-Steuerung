@@ -1100,6 +1100,7 @@ class EegGridTargetSensor(SensorEntity):
         self._attr_should_poll = False
 
     async def async_added_to_hass(self) -> None:
+        self._source.entity_id = self.entity_id
         self.async_on_remove(self._source.add_listener(self.async_write_ha_state))
         # Compute right now so the controller finds a value as early as possible.
         self._source.recalculate()

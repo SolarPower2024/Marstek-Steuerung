@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.0.6] - Fork
+
+### Fixed
+
+- **Kein Abschalten mehr nach dem Ende einer kurzen Lastspitze beim Entladen.** Endet eine große Last, liefert der Wechselrichter noch 2–4 s die alte Leistung nach, und der Zähler zeigt kurz Einspeisung. Der Relais-Nachlauf verglich diese Einspeisung mit der schon reduzierten *befohlenen* Leistung, hielt sie für echten Überschuss und schaltete ab. Beim Entladen zählt jetzt die *gemessene* Leistung, wenn sie höher ist. Echter Überschuss beendet das Halten weiterhin, sobald die gelieferte Leistung gesunken ist.
+- **Entlade-Untergrenze hebt den Relais-Nachlauf nicht mehr auf.** War die Mindest-Entladeleistung kleiner als die Untergrenze von 50 W, setzte `discharge_floor_enabled` jedes Halten sofort auf 0 W. Während des Nachlaufs wird jetzt mit 50 W gehalten. Die Entladesperre des Kapazitätsschutzes geht weiterhin vor.
+- **EEG-Überschuss lädt auch unter der SOC-Schwelle.** Mit der EEG-Netzvorgabe als Regelsensor und einem realen Netzsensor hielt der Kapazitätsschutz den gewollten EEG-Bezug für Hausverbrauch und sperrte das Laden unter der SOC-Schwelle, bei fälliger Vollladung und bei evcc-Halten. Der EEG-Anteil wird jetzt abgezogen. Entladen bleibt dort wie bisher Lastspitzen vorbehalten.
+- **EEG-Laden hält das Peak-Limit ein.** Die EEG-Netzvorgabe kannte nur Phasen- und EEG-Deckel. Bei eingeschaltetem Peak Shaving wird die Ladung jetzt stufenlos so weit gekürzt, dass der reale Bezug inklusive Ladung am (15-min-)Peak-Limit bleibt. Liegt schon die Hauslast über dem Limit, deckt die Batterie die Spitze, auch oberhalb der SOC-Schwelle.
+  Ohne EEG-Überschuss oder ohne EEG-Netzvorgabe als Regelsensor gelten diese beiden Änderungen nicht.
+- **Kurze Lastspitzen lösen keine Entladung mehr aus, solange das Viertel Puffer hat.** Das 15-min-Fenster (`peak_window_15min_enabled`) rechnete jede Spitze bis zum Viertelende hoch, und die Batterie griff beim ersten Messwert ein. Jetzt wartet sie bis zu 30 s. Sie greift früher ein, wenn sie die Spitze sonst bis zum Viertelende nicht mehr ausgleichen könnte. Läuft schon eine Entladung, wird nicht gewartet. Neuer Statuswert `peak_waiting`.
+- **Unter der SOC-Schwelle stoppen wenige Watt Netzbezug eine laufende Ladung nicht mehr sofort.** Mit `charge_spike_hold_enabled` hält jetzt jeder kurze Bezug die Ladung bis zu 30 s auf Mindestleistung, nicht nur ein Sprung über 200 W. Das vermeidet Schalten bei Wolken. Dauert der Bezug länger, stoppt die Ladung wie bisher. Die Entladesperre für die Reserve bleibt unverändert.
+
 ## [2.0.5] - Fork
 
 ### Fixed
