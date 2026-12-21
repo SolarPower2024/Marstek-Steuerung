@@ -14,3 +14,8 @@ pytest-homeassistant-custom-component
 pymodbus>=3.5.0
 pyserial
 voluptuous-serialize
+
+# Pulled in without an upper bound. 10.0 removed habluetooth.util.recover_adapter,
+# which the bluetooth fixtures of the Home Assistant test plugin patch, so every
+# test using `hass` failed at setup. Drop this once the plugin supports 10.x.
+habluetooth<10
