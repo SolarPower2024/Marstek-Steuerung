@@ -54,10 +54,12 @@ Jeder Fix hat einen eigenen Schalter (Standard aus) und einen Tageszähler im Se
 
 Reihenfolge im Regelzyklus: … Mindestleistung → Relais-Nachlauf → Kapazitätsschutz-Entladesperre → **Spitzen-Halt** → **Entlade-Untergrenze** → Relais-Schutz (mit **Timer-Zyklus-Sperre** und **Fehler-Entprellung**) → Betriebssperren. Im Trace erscheint der Wert nach den beiden neuen Stufen als `p_fix`, eine Timer-Zyklus-Sperre als `rg=stale_block`.
 
+Ab 2.0.6: Hält der Relais-Nachlauf eine laufende Entladung, setzt die Entlade-Untergrenze sie auf 50 W statt auf 0. Der Nachlauf vergleicht die Netzabweichung beim Entladen mit der gemessenen statt nur mit der befohlenen Leistung, damit das Nachliefern des Wechselrichters nach einem Lastende nicht als Überschuss gilt.
+
 ## Konstanten
 
 `RG_ERROR_PERSIST_S = 15`, `CHARGE_SPIKE_HOLD_S = 30`, `CHARGE_SPIKE_MIN_W = 200`, `DISCHARGE_FLOOR_W = 50` in `const/integration_const.py`.
 
 ## Tests
 
-`tests/test_peak_window_15min.py`, `tests/test_peak_cap_diagnostics.py`, `tests/test_relay_fixes_2_0.py`, `tests/test_comm_glitch_spell.py`, `tests/test_unrecorded_attributes.py`.
+`tests/test_peak_window_15min.py`, `tests/test_peak_cap_diagnostics.py`, `tests/test_relay_fixes_2_0.py`, `tests/test_comm_glitch_spell.py`, `tests/test_unrecorded_attributes.py`, `tests/test_fixes_2_0_6.py`.
