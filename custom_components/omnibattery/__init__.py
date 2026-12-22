@@ -11,6 +11,7 @@ from typing import Any, Optional
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
+    EVENT_HOMEASSISTANT_STOP,
     Platform,
     CONF_HOST,
     CONF_NAME,
@@ -179,6 +180,9 @@ _LOGGER = logging.getLogger(__name__)
 # some batteries report unstable SOC values while cell voltage remains reliable.
 FULL_CHARGE_TAPER_STEPS = ()
 
+
+# FORK: how long a stop of Home Assistant waits for the batteries to be released.
+SHUTDOWN_RELEASE_TIMEOUT_S = 20.0
 
 # List of platforms to support.
 PLATFORMS: list[Platform] = [
@@ -8701,6 +8705,14 @@ async def _async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, opened: li
         "balance_monitor": balance_monitor,
     }
 
+    # FORK: a stop or restart of Home Assistant does not unload the entry.
+    async def _on_hass_stop(_event) -> None:
+        await _async_stop_on_shutdown(hass, entry)
+
+    entry.async_on_unload(
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _on_hass_stop)
+    )
+
     # Listen for config entry updates so config entities refresh their state
     async def _async_update_listener(hass: HomeAssistant, updated_entry: ConfigEntry) -> None:
         """Handle config entry updates (from Options Flow or config entities)."""
@@ -8735,52 +8747,126 @@ async def _async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, opened: li
     return True
 
 
+async def _async_quiesce_entry(data: dict) -> None:
+    """Stop everything that could still write to the batteries of an entry."""
+    coordinators = data.get("coordinators", [])
+    controller = data.get("controller")
+    recorder_coordinator = getattr(controller, "_recorder_coordinator", None)
+
+    # Stop producers first. Set the guard synchronously before removing
+    # trackers so a callback already queued by HA cannot create a new task
+    # while the entry is being torn down.
+    if controller is not None:
+        controller._unloading = True
+
+    # Cancel periodic timers/callbacks before waiting for long work. The
+    # coordinator owns its 1.5-second update interval; there is no second
+    # explicit refresh loop.
+    for key in (
+        "unsub_control",
+        "unsub_consumption",
+        "unsub_consumption_reported",
+        "unsub_phase",
+        "unsub_phase_reported",
+        "unsub_physical_grid",  # FORK: grid view (docs/fork/02-architektur.md)
+        "unsub_blueprint_measurement",
+    ):
+        if unsub := data.get(key):
+            unsub()
+
+    # Invalidate lifecycle generations and await every task that can still
+    # touch the entry before any platform/hardware teardown starts.
+    if controller is not None:
+        stop_tasks = getattr(controller, "async_stop_background_tasks", None)
+        if callable(stop_tasks):
+            await stop_tasks()
+    if recorder_coordinator is not None:
+        await recorder_coordinator.async_cancel()
+
+    # Set shutdown flag on all coordinators to suppress expected errors.
+    for coordinator in coordinators:
+        coordinator.set_shutting_down(True)
+
+    # Give callbacks owned by older HA versions a short chance to observe
+    # the shutdown flag after their entry task has been cancelled.
+    await asyncio.sleep(0.3)
+
+
+async def _async_release_batteries(coordinators: list) -> None:
+    """Set the batteries to 0 W and hand control back to them."""
+    _LOGGER.info("Shutting down integration - stopping all battery operations")
+    for coordinator in coordinators:
+        try:
+            # Skip shutdown writes if device was unreachable to avoid blocking
+            # on TCP connection timeout (~10s per register write attempt)
+            if not coordinator._is_connected:
+                _LOGGER.info(
+                    "Skipping shutdown writes for %s - device was not connected",
+                    coordinator.name,
+                )
+                continue
+
+            # Skip batteries that are actively providing offgrid backup power
+            # (backup switch ON and ac_offgrid_power exceeds threshold, or sensor unavailable)
+            if coordinator.data and _backup_switch_enabled(
+                coordinator.data.get("backup_function")
+            ):
+                ac_offgrid = coordinator.data.get("ac_offgrid_power")
+                if ac_offgrid is None or ac_offgrid > coordinator.backup_offgrid_threshold:
+                    _LOGGER.info("%s: Skipping shutdown writes - backup function active with offgrid load", coordinator.name)
+                    continue
+
+            # Set all power commands to 0 (idle) via the driver. standby()
+            # paces its own writes — the client's inter-message pacing is
+            # suppressed during shutdown.
+            _LOGGER.info("Setting %s to standby mode", coordinator.name)
+            await coordinator.standby()
+
+            # Disable RS485 Control Mode (return control to battery's internal logic)
+            _LOGGER.info("Disabling RS485 control mode for %s", coordinator.name)
+            if coordinator.capabilities.has_rs485_control:
+                await coordinator.set_rs485_control(False)
+                await asyncio.sleep(0.1)
+
+            _LOGGER.info("%s: Shutdown complete - all control registers reset", coordinator.name)
+        except Exception as e:
+            _LOGGER.error("Error shutting down battery %s: %s", coordinator.name, e)
+
+
+async def _async_stop_on_shutdown(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """FORK: release the batteries when Home Assistant stops.
+
+    Home Assistant does not unload config entries on a stop or restart, so
+    without this a battery keeps running its last command unregulated until
+    the integration is back - or for good if it does not come back.
+    """
+    data = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    if not data:
+        return
+    try:
+        async with asyncio.timeout(SHUTDOWN_RELEASE_TIMEOUT_S):
+            await _async_quiesce_entry(data)
+            # Each connection on its own, so one that hangs does not use up the
+            # time of the others. Batteries behind one address stay in turn.
+            by_host: dict[Any, list] = {}
+            for coordinator in data.get("coordinators", []):
+                by_host.setdefault(coordinator.host, []).append(coordinator)
+            await asyncio.gather(
+                *(_async_release_batteries(group) for group in by_host.values())
+            )
+    except TimeoutError:
+        _LOGGER.warning(
+            "Home Assistant is stopping: not every battery confirmed the stop "
+            "within %.0f s", SHUTDOWN_RELEASE_TIMEOUT_S,
+        )
+
+
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
 
     data = hass.data.get(DOMAIN, {}).get(entry.entry_id)
     if data:
-        coordinators = data.get("coordinators", [])
-        controller = data.get("controller")
-        recorder_coordinator = getattr(controller, "_recorder_coordinator", None)
-
-        # Stop producers first. Set the guard synchronously before removing
-        # trackers so a callback already queued by HA cannot create a new task
-        # while the entry is being torn down.
-        if controller is not None:
-            controller._unloading = True
-
-        # Cancel periodic timers/callbacks before waiting for long work. The
-        # coordinator owns its 1.5-second update interval; there is no second
-        # explicit refresh loop.
-        for key in (
-            "unsub_control",
-            "unsub_consumption",
-            "unsub_consumption_reported",
-            "unsub_phase",
-            "unsub_phase_reported",
-            "unsub_physical_grid",  # FORK: grid view (docs/fork/02-architektur.md)
-            "unsub_blueprint_measurement",
-        ):
-            if unsub := data.get(key):
-                unsub()
-
-        # Invalidate lifecycle generations and await every task that can still
-        # touch the entry before any platform/hardware teardown starts.
-        if controller is not None:
-            stop_tasks = getattr(controller, "async_stop_background_tasks", None)
-            if callable(stop_tasks):
-                await stop_tasks()
-        if recorder_coordinator is not None:
-            await recorder_coordinator.async_cancel()
-
-        # Set shutdown flag on all coordinators to suppress expected errors.
-        for coordinator in coordinators:
-            coordinator.set_shutting_down(True)
-
-        # Give callbacks owned by older HA versions a short chance to observe
-        # the shutdown flag after their entry task has been cancelled.
-        await asyncio.sleep(0.3)
+        await _async_quiesce_entry(data)
 
     # Unload platforms (removes entities)
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
@@ -8789,43 +8875,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if data := hass.data.get(DOMAIN, {}).get(entry.entry_id):
         coordinators = data.get("coordinators", [])
 
-        _LOGGER.info("Shutting down integration - stopping all battery operations")
-        for coordinator in coordinators:
-            try:
-                # Skip shutdown writes if device was unreachable to avoid blocking
-                # on TCP connection timeout (~10s per register write attempt)
-                if not coordinator._is_connected:
-                    _LOGGER.info(
-                        "Skipping shutdown writes for %s - device was not connected",
-                        coordinator.name,
-                    )
-                    continue
-
-                # Skip batteries that are actively providing offgrid backup power
-                # (backup switch ON and ac_offgrid_power exceeds threshold, or sensor unavailable)
-                if coordinator.data and _backup_switch_enabled(
-                    coordinator.data.get("backup_function")
-                ):
-                    ac_offgrid = coordinator.data.get("ac_offgrid_power")
-                    if ac_offgrid is None or ac_offgrid > coordinator.backup_offgrid_threshold:
-                        _LOGGER.info("%s: Skipping shutdown writes - backup function active with offgrid load", coordinator.name)
-                        continue
-
-                # Set all power commands to 0 (idle) via the driver. standby()
-                # paces its own writes — the client's inter-message pacing is
-                # suppressed during shutdown.
-                _LOGGER.info("Setting %s to standby mode", coordinator.name)
-                await coordinator.standby()
-
-                # Disable RS485 Control Mode (return control to battery's internal logic)
-                _LOGGER.info("Disabling RS485 control mode for %s", coordinator.name)
-                if coordinator.capabilities.has_rs485_control:
-                    await coordinator.set_rs485_control(False)
-                    await asyncio.sleep(0.1)
-
-                _LOGGER.info("%s: Shutdown complete - all control registers reset", coordinator.name)
-            except Exception as e:
-                _LOGGER.error("Error shutting down battery %s: %s", coordinator.name, e)
+        await _async_release_batteries(coordinators)
 
         # Disconnect from all coordinators. One driver failing to close must
         # not skip the others, nor the persistence below.

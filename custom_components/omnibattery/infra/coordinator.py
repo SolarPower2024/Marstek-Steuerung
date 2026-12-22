@@ -896,6 +896,8 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
                 if (
                     self.capabilities.has_rs485_control
                     and not self.rs485_user_disabled
+                    # FORK: a shutdown that began meanwhile hands control back
+                    and not getattr(self, "_is_shutting_down", False)
                 ):
                     if await self.driver.set_rs485_control(True):
                         self._last_rs485_reenable_success = True

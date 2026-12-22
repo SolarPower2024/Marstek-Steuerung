@@ -6,6 +6,7 @@ disconnect error, so the entry's ``hass.data`` was left behind.
 from __future__ import annotations
 
 import asyncio
+import inspect
 from types import SimpleNamespace
 
 import custom_components.omnibattery as integration
@@ -70,3 +71,81 @@ def test_unload_completes_when_a_driver_fails_to_close(monkeypatch):
     assert healthy.closed == ["healthy"]
     assert cancelled == ["recorder"]
     assert "entry1" not in hass.data[DOMAIN]
+
+
+class _Battery:
+    """Records what the shutdown writes to a battery."""
+
+    def __init__(self, name, *, connected=True, data=None, hang=False):
+        self.name = self.host = name
+        self._is_connected = connected
+        self.data = data or {}
+        self.backup_offgrid_threshold = 50
+        self.capabilities = SimpleNamespace(has_rs485_control=True)
+        self.writes = []
+        self._hang = hang
+
+    def set_shutting_down(self, _flag):
+        self.writes.append("quiet")
+
+    async def standby(self):
+        if self._hang:
+            await asyncio.Event().wait()
+        self.writes.append("standby")
+
+    async def set_rs485_control(self, enable):
+        self.writes.append(f"rs485={enable}")
+
+
+def _stop(coordinators, monkeypatch, timeout=5.0):
+    monkeypatch.setattr(integration, "SHUTDOWN_RELEASE_TIMEOUT_S", timeout)
+    order = []
+
+    async def stop_tasks():
+        order.append("tasks")
+
+    controller = SimpleNamespace(
+        _unloading=False, async_stop_background_tasks=stop_tasks, _recorder_coordinator=None
+    )
+    data = {
+        "coordinators": coordinators,
+        "controller": controller,
+        "unsub_control": lambda: order.append("timer"),
+    }
+    hass = SimpleNamespace(data={DOMAIN: {"entry1": data}})
+    asyncio.run(
+        integration._async_stop_on_shutdown(hass, SimpleNamespace(entry_id="entry1"))
+    )
+    return controller, order
+
+
+def test_stop_of_home_assistant_releases_the_batteries(monkeypatch):
+    battery = _Battery("Venus")
+    offline = _Battery("offline", connected=False)
+    backup = _Battery("backup", data={"backup_function": 0, "ac_offgrid_power": 300})
+    controller, order = _stop([offline, backup, battery], monkeypatch)
+    # The control loop is off before the first write, or it would switch on again.
+    assert controller._unloading is True
+    assert order == ["timer", "tasks"]
+    assert battery.writes == ["quiet", "standby", "rs485=False"]
+    assert offline.writes == ["quiet"]
+    assert backup.writes == ["quiet"], "keeps supplying the backup output"
+
+
+def test_stop_of_home_assistant_does_not_wait_forever(monkeypatch, caplog):
+    healthy = _Battery("Venus")
+    _stop([_Battery("hangs", hang=True), healthy], monkeypatch, timeout=1.0)
+    assert healthy.writes == ["quiet", "standby", "rs485=False"], "not held up by the other"
+    assert "not every battery confirmed" in caplog.text
+
+
+def test_stop_without_loaded_entry_does_nothing():
+    hass = SimpleNamespace(data={})
+    asyncio.run(
+        integration._async_stop_on_shutdown(hass, SimpleNamespace(entry_id="entry1"))
+    )
+
+
+def test_setup_listens_for_the_stop_of_home_assistant():
+    source = inspect.getsource(integration._async_setup_entry)
+    assert "async_listen_once(EVENT_HOMEASSISTANT_STOP, _on_hass_stop)" in source

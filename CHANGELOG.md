@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **Beim Beenden oder Neustart von Home Assistant stoppt die Batterie.** Bisher lief der letzte Lade- oder Entladebefehl ungeregelt weiter, bis die Integration wieder da war. Jetzt gilt dasselbe wie beim Neuladen der Integration: 0 W und Steuerung zurück an die Batterie, höchstens 20 s lang versucht.
+
 ## [2.0.6] - Fork
 
 ### Fixed
