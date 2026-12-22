@@ -13,8 +13,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# only the publishing job may write, not the tests and their packages
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
@@ -28,7 +29,9 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       exists: ${{ steps.v.outputs.exists }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Read manifest version and check for an existing release
         id: v
         env:
@@ -55,8 +58,12 @@ jobs:
     needs: [version, tests]
     if: needs.version.outputs.exists == 'false'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Extract release notes from CHANGELOG.md
         env:
           VERSION: ${{ needs.version.outputs.version }}
