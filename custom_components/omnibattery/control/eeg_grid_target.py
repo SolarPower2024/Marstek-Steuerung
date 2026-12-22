@@ -66,6 +66,7 @@ WARN_PHASE_LIMIT_OFF = "phase_limit_off"
 WARN_PHASE_UNREADABLE = "phase_unreadable"
 WARN_AC_STALE = "ac_stale"
 WARN_FORECAST_OFF = "forecast_off"
+WARN_SURPLUS_STALE = "surplus_stale"
 
 
 @dataclass(frozen=True)
@@ -116,6 +117,8 @@ class EegGridTargetInput:
     pv_only_prev: bool | None = None
     # Seconds since the last actual change of pv_only. None = "long enough".
     pv_only_age_s: float | None = None
+    # The community surplus is frozen: it does not count (no charging from it).
+    surplus_stale: bool = False
 
 
 @dataclass(frozen=True)
@@ -305,6 +308,9 @@ def compute(
         candidates.append((CAP_COMMUNITY, community_cap))
 
     surplus = max(0.0, -data.community_feed_in_w)
+    if data.surplus_stale:
+        surplus = 0.0
+        warnings.append(WARN_SURPLUS_STALE)
     if candidates:
         cap_key, allowed = min(candidates, key=lambda kv: kv[1])
     else:

@@ -24,6 +24,7 @@ from custom_components.omnibattery.const.integration_const import (
     CONF_EGT_SOC_MAX_ENTITY,
     CONF_EGT_SOC_MIN_ENTITY,
     CONF_EGT_SOC_SENSOR,
+    CONF_EGT_SOURCE_MAX_AGE_S,
     CONF_EGT_SUPPLIER_IMPORT_SENSOR,
 )
 from custom_components.omnibattery.control import eeg_grid_target as egt
@@ -335,6 +336,75 @@ def test_stale_ac_entity_by_timestamp():
     source = EegGridTargetSource(hass, _entry())
     source.recalculate()
     assert source.result.ac_fresh is False
+
+
+def _age(hass, entity_id, seconds):
+    state = hass.states._s[entity_id]
+    state.last_updated = state.last_reported = dt_util.utcnow() - timedelta(seconds=seconds)
+
+
+def test_frozen_surplus_does_not_charge():
+    hass = _hass()
+    source = EegGridTargetSource(hass, _entry())
+    _age(hass, "sensor.feed_in", 290)
+    source.recalculate()
+    assert source.result.surplus_w == 2000
+    _age(hass, "sensor.feed_in", 310)
+    source.recalculate()
+    assert source.result.surplus_w == 0
+    assert source.result.value_w == source.result.real_w == 300
+    assert egt.WARN_SURPLUS_STALE in source.result.warnings
+    # A fresh value counts again at once.
+    hass.states.set("sensor.feed_in", -1500)
+    source.recalculate()
+    assert source.result.surplus_w == 1500
+
+
+@pytest.mark.parametrize("entity_id", ["sensor.supplier", "sensor.export"])
+def test_frozen_grid_value_gives_no_target(entity_id):
+    hass = _hass(**{entity_id: 400})
+    source = EegGridTargetSource(hass, _entry())
+    _age(hass, entity_id, 310)
+    source.recalculate()
+    assert source.result is None
+
+
+def test_rarely_written_community_import_keeps_the_target():
+    hass = _hass(**{"sensor.supplier": 200})
+    source = EegGridTargetSource(hass, _entry())
+    _age(hass, "sensor.community", 1800)
+    source.recalculate()
+    assert source.result.real_w == 500
+
+
+def test_frozen_phase_blocks_charging():
+    hass = _hass()
+    source = EegGridTargetSource(hass, _entry())
+    _age(hass, "sensor.phase", 310)
+    source.recalculate()
+    assert source.result.phase_cap_w == 0
+    assert egt.WARN_PHASE_UNREADABLE in source.result.warnings
+
+
+def test_old_zero_is_not_frozen():
+    """Template sensors do not write an unchanged 0 again, for days if need be."""
+    hass = _hass(**{"sensor.community": 0, "sensor.feed_in": 0, "sensor.supplier": 450})
+    source = EegGridTargetSource(hass, _entry())
+    for entity_id in ("sensor.community", "sensor.export", "sensor.feed_in"):
+        _age(hass, entity_id, 200000)
+    source.recalculate()
+    assert source.result.value_w == 450
+    assert egt.WARN_SURPLUS_STALE not in source.result.warnings
+
+
+def test_max_age_is_configurable():
+    hass = _hass()
+    source = EegGridTargetSource(
+        hass, _entry({CONF_EGT_ENABLED: True, **ENT, CONF_EGT_SOURCE_MAX_AGE_S: 900})
+    )
+    _age(hass, "sensor.feed_in", 800)
+    source.recalculate()
+    assert source.result.surplus_w == 2000
 
 
 def test_optional_sources_default_to_zero():

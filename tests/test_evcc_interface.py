@@ -260,6 +260,18 @@ def test_grid_charge_uses_the_real_meter_when_configured():
     assert writes == [(500, 0)]
 
 
+def test_grid_charge_without_real_meter_does_not_take_the_eeg_target_for_the_house():
+    """Control sensor = EEG target -500 W (real 6500 W, 7000 W surplus): room is 500 W."""
+    ctrl, writes = _gc_controller(limit=7000)
+    ctrl.offgrid_mode_enabled = False
+    ctrl.primary_consumption_sensor = "sensor.eeg_target"
+    ctrl._eeg_grid_target = SimpleNamespace(
+        entity_id="sensor.eeg_target", result=SimpleNamespace(real_w=6500.0, target_w=7000.0)
+    )
+    assert _run(ctrl, grid=-500) is True
+    assert writes == [(500, 0)]
+
+
 def test_grid_charge_without_peak_shaving_ignores_the_limit():
     ctrl, writes = _gc_controller(limit=7000, cp=False)
     assert _run(ctrl, grid=6900) is True

@@ -2001,6 +2001,7 @@ class OptionsFlowHandler(OptionsFlow):
             "egt_pv_threshold_w": (0, 5000, 10, "W"),
             "egt_ev_threshold_w": (0, 5000, 10, "W"),
             "egt_ac_max_age_s": (5, 600, 5, "s"),
+            "egt_source_max_age_s": (30, 3600, 10, "s"),
             "egt_forecast_hysteresis_kwh": (0, 5, 0.05, "kWh"),
             "egt_pv_only_hold_min": (0, 120, 1, "min"),
         }

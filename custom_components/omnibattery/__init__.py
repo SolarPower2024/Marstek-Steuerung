@@ -3354,6 +3354,16 @@ class ChargeDischargeController:
             return None
         return max(0.0, float(result.target_w))
 
+    def _eeg_real_grid_w(self) -> float | None:
+        """FORK: real grid power (W) behind the EEG grid target.
+
+        None unless the EEG grid target is the active control sensor and has a
+        value.
+        """
+        if ChargeDischargeController._eeg_intended_import(self) is None:
+            return None
+        return float(self._eeg_grid_target.result.real_w)
+
     def _apply_eeg_peak_cap(
         self, sensor_actual: float, active_target: float, physical_actual: float,
         estimated_house_load: float, limit: float, original_target: float, avg_soc: float,
@@ -3844,6 +3854,12 @@ class ChargeDischargeController:
         # House load without the batteries: never assume less charge than
         # commanded (the AC telemetry trails a fresh command by seconds).
         grid = physical if physical is not None else sensor_raw
+        if physical is None:
+            # FORK: the EEG grid target is a set value, not the meter. Its own
+            # sum of the real meters is what the house draws.
+            real = ChargeDischargeController._eeg_real_grid_w(self)
+            if real is not None:
+                grid = real
         measured = None
         reader = getattr(self, "_measured_battery_power", None)
         if callable(reader):

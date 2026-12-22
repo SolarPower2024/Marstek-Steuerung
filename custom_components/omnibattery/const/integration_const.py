@@ -578,6 +578,7 @@ CONF_EGT_PV_REMAINING_SAFETY = "egt_pv_remaining_safety"
 CONF_EGT_PV_THRESHOLD_W = "egt_pv_threshold_w"
 CONF_EGT_EV_THRESHOLD_W = "egt_ev_threshold_w"
 CONF_EGT_AC_MAX_AGE_S = "egt_ac_max_age_s"
+CONF_EGT_SOURCE_MAX_AGE_S = "egt_source_max_age_s"
 CONF_EGT_FORECAST_HYSTERESIS_KWH = "egt_forecast_hysteresis_kwh"
 CONF_EGT_PV_ONLY_HOLD_MIN = "egt_pv_only_hold_min"
 EGT_PARAM_DEFAULTS = {
@@ -588,6 +589,7 @@ EGT_PARAM_DEFAULTS = {
     CONF_EGT_PV_THRESHOLD_W: 200.0,
     CONF_EGT_EV_THRESHOLD_W: 100.0,
     CONF_EGT_AC_MAX_AGE_S: 90.0,
+    CONF_EGT_SOURCE_MAX_AGE_S: 300.0,
     CONF_EGT_FORECAST_HYSTERESIS_KWH: 0.3,
     CONF_EGT_PV_ONLY_HOLD_MIN: 20.0,
 }

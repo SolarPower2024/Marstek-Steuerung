@@ -840,6 +840,7 @@
           "egt_pv_threshold_w": "PV-Schwelle (W)",
           "egt_ev_threshold_w": "Wallbox-Schwelle (W)",
           "egt_ac_max_age_s": "Max. Alter AC-Wert (s)",
+          "egt_source_max_age_s": "Max. Alter der Leistungswerte (s)",
           "egt_forecast_hysteresis_kwh": "Prognose-Hysterese (kWh)",
           "egt_pv_only_hold_min": "Mindesthaltezeit PV-Zweig (min)"
         },
@@ -850,6 +851,7 @@
           "egt_export_sensor": "Fehlt er, wird 0 angenommen.",
           "egt_feed_in_sensor": "Verfügbarer Überschuss, negativ oder 0.",
           "egt_phase_sensor": "Fehlt der Wert, wird Laden gesperrt.",
+          "egt_source_max_age_s": "Ein älterer Wert ungleich 0 gilt als eingefroren: Überschuss zählt dann als 0, eine alte Phase sperrt das Laden, ein alter Lieferanten-Bezug oder eine alte Einspeisung macht den Sensor nicht verfügbar.",
           "egt_battery_ac_sensor": "Negativ beim Laden, positiv beim Entladen.",
           "egt_ev_power_sensor": "Lädt das Auto, gilt der PV-Prognose-Zweig nicht."
         }

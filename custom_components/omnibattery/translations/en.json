@@ -828,6 +828,7 @@
           "egt_pv_threshold_w": "PV threshold (W)",
           "egt_ev_threshold_w": "EV threshold (W)",
           "egt_ac_max_age_s": "Max. age of AC value (s)",
+          "egt_source_max_age_s": "Max. age of the power values (s)",
           "egt_forecast_hysteresis_kwh": "Forecast hysteresis (kWh)",
           "egt_pv_only_hold_min": "Minimum hold time PV branch (min)"
         },
@@ -838,6 +839,7 @@
           "egt_export_sensor": "If empty, 0 is assumed.",
           "egt_feed_in_sensor": "Available surplus, negative or 0.",
           "egt_phase_sensor": "Missing value blocks charging.",
+          "egt_source_max_age_s": "An older value other than 0 counts as frozen: the surplus is then taken as 0, an old phase value blocks charging, an old supplier import or export makes the sensor unavailable.",
           "egt_battery_ac_sensor": "Negative while charging, positive while discharging.",
           "egt_ev_power_sensor": "While the EV charges, the PV forecast branch is off."
         }

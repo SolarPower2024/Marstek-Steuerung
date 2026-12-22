@@ -46,6 +46,7 @@ from ..const.integration_const import (
     CONF_EGT_SOC_MAX_ENTITY,
     CONF_EGT_SOC_MIN_ENTITY,
     CONF_EGT_SOC_SENSOR,
+    CONF_EGT_SOURCE_MAX_AGE_S,
     CONF_EGT_SUPPLIER_IMPORT_SENSOR,
     EGT_ENTITY_KEYS,
     EGT_PARAM_DEFAULTS,
@@ -75,12 +76,16 @@ def egt_missing_keys(data: dict[str, Any]) -> list[str]:
     return [k for k in EGT_REQUIRED_KEYS if not data.get(k)]
 
 
+def number_param(data: dict[str, Any], key: str) -> float:
+    try:
+        return float(data.get(key, EGT_PARAM_DEFAULTS[key]))
+    except (TypeError, ValueError):
+        return float(EGT_PARAM_DEFAULTS[key])
+
+
 def params_from_data(data: dict[str, Any]) -> EegGridTargetParams:
     def num(key: str) -> float:
-        try:
-            return float(data.get(key, EGT_PARAM_DEFAULTS[key]))
-        except (TypeError, ValueError):
-            return float(EGT_PARAM_DEFAULTS[key])
+        return number_param(data, key)
 
     return EegGridTargetParams(
         phase_limit_w=num(CONF_EGT_PHASE_LIMIT_W),
@@ -200,8 +205,21 @@ class EegGridTargetSource:
         stamp = getattr(state, "last_reported", None) or state.last_updated
         return (dt_util.utcnow() - stamp).total_seconds()
 
+    def _frozen(self, entity_id: str | None, max_age_s: float) -> bool:
+        """Whether a power value stopped updating while it was not 0.
+
+        A power other than 0 changes all the time, so an old one is a source
+        that hangs. An old 0 is normal: template sensors and cloud values are
+        not written again while they stay 0 (no surplus at night).
+        """
+        if not self._number(entity_id):
+            return False
+        age = self._age_s(entity_id)
+        return age is not None and age > max_age_s
+
     def build_input(self) -> EegGridTargetInput | None:
         data = self.data
+        max_age = number_param(data, CONF_EGT_SOURCE_MAX_AGE_S)
         required = {
             key: self._number(data.get(key))
             for key in (
@@ -217,6 +235,16 @@ class EegGridTargetSource:
         }
         if any(v is None for v in required.values()):
             return None
+        # The own meter behind the real grid power: frozen, no value. The import
+        # from the community is not checked: it follows the other site's surplus
+        # and is written only as often as that one, for a constant split the
+        # sum with the supplier import stays right.
+        if any(
+            self._frozen(data.get(key), max_age)
+            for key in (CONF_EGT_SUPPLIER_IMPORT_SENSOR, CONF_EGT_EXPORT_SENSOR)
+        ):
+            return None
+        phase = data.get(CONF_EGT_PHASE_SENSOR)
         now = dt_util.utcnow().timestamp()
         return EegGridTargetInput(
             supplier_import_w=required[CONF_EGT_SUPPLIER_IMPORT_SENSOR],
@@ -229,7 +257,7 @@ class EegGridTargetSource:
             soc_max=required[CONF_EGT_SOC_MAX_ENTITY],
             soc_min=required[CONF_EGT_SOC_MIN_ENTITY],
             # Phase and AC may be missing: the formula has safe branches.
-            phase_w=self._number(data.get(CONF_EGT_PHASE_SENSOR)),
+            phase_w=None if self._frozen(phase, max_age) else self._number(phase),
             battery_ac_w=self._number(data.get(CONF_EGT_BATTERY_AC_SENSOR)),
             battery_ac_age_s=self._age_s(data.get(CONF_EGT_BATTERY_AC_SENSOR)),
             ev_w=self._number(data.get(CONF_EGT_EV_POWER_SENSOR)) or 0.0,
@@ -237,6 +265,10 @@ class EegGridTargetSource:
             pv_only_prev=self._pv_only_prev,
             pv_only_age_s=(
                 now - self._pv_only_since if self._pv_only_since is not None else None
+            ),
+            surplus_stale=(
+                required[CONF_EGT_FEED_IN_SENSOR] < 0
+                and self._frozen(data.get(CONF_EGT_FEED_IN_SENSOR), max_age)
             ),
         )
 
@@ -273,7 +305,7 @@ class EegGridTargetSource:
     ) -> None:
         if now is None:
             if before is not None:
-                _LOGGER.warning("EEG grid target: a required source is unavailable - no value")
+                _LOGGER.warning("EEG grid target: a required source is unavailable or frozen - no value")
             return
         if before is None:
             _LOGGER.info("EEG grid target: calculating")

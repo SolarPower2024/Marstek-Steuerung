@@ -71,6 +71,12 @@ und `eeg_peak_capped` (Peak-Limit begrenzt gerade).
 | Options-Schritt „EEG-Netzvorgabe“ | `config_flow.py` |
 | Hook | `__init__.py` (`# FORK: EEG grid target`) |
 
+Eingefrorene Quellen: Ein Leistungswert ungleich 0, der länger als „Max. Alter
+der Leistungswerte“ nicht mehr geschrieben wurde, gilt als hängende Quelle.
+Überschuss → zählt als 0 (Warnung `surplus_stale`), Phase → Laden gesperrt,
+Bezug Lieferant/Einspeisung → kein Wert (Bezug EEG wird nicht geprüft). Ein alter Wert 0 ist zulässig, weil viele
+Quellen eine unveränderte 0 nicht erneut schreiben.
+
 Fehlt eine Pflichtquelle, ist der Sensor `unavailable`; der Regler behandelt
 das wie einen ausgefallenen Regelsensor. Eigene Einspeisung und Wallbox sind
 optional (fehlend = 0). Fehlt Phase oder AC-Wert, greifen sichere Zweige
@@ -83,7 +89,7 @@ Große Diagnose-Attribute werden nicht im Recorder gespeichert.
 Optionen → „EEG-Netzvorgabe“: Aktivieren, Quellen, Parameter (Standard in
 Klammern): Phasenlimit (4600 W), Kapazität (5,12 kWh), Faktor PV-Rest (0,7),
 Sicherheitsfaktor (0,9), PV-Schwelle (200 W), Wallbox-Schwelle (100 W),
-max. Alter AC-Wert (90 s), Prognose-Hysterese (0,3 kWh), Haltezeit (20 min).
+max. Alter AC-Wert (90 s), max. Alter der Leistungswerte (300 s), Prognose-Hysterese (0,3 kWh), Haltezeit (20 min).
 
 Der Sensor steuert erst, wenn er unter Optionen → Sensoren als Regelsensor
 gewählt ist.
