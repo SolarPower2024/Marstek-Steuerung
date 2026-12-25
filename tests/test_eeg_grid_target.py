@@ -14,6 +14,7 @@ from custom_components.omnibattery.const.integration_const import (
     CONF_EGT_COMMUNITY_IMPORT_SENSOR,
     CONF_EGT_ENABLED,
     CONF_EGT_EV_POWER_SENSOR,
+    CONF_EGT_MANUAL_SURPLUS_ENTITY,
     CONF_EGT_EXPORT_SENSOR,
     CONF_EGT_FEED_IN_SENSOR,
     CONF_EGT_PHASE_LIMIT_ENABLED,
@@ -341,6 +342,20 @@ def test_stale_ac_entity_by_timestamp():
 def _age(hass, entity_id, seconds):
     state = hass.states._s[entity_id]
     state.last_updated = state.last_reported = dt_util.utcnow() - timedelta(seconds=seconds)
+
+
+@pytest.mark.parametrize("manual, counted", [(-2000, 2000), (-1500, 0), (0, 0), ("unavailable", 0)])
+def test_surplus_entered_by_hand_is_not_frozen(manual, counted):
+    """Only the value the surplus sensor really passes on is exempt."""
+    hass = _hass(**{"input_number.manual": manual})
+    data = {CONF_EGT_ENABLED: True, **ENT, CONF_EGT_MANUAL_SURPLUS_ENTITY: "input_number.manual"}
+    source = EegGridTargetSource(hass, _entry(data))
+    assert "input_number.manual" in source.source_entities()
+    _age(hass, "sensor.feed_in", 200000)
+    _age(hass, "input_number.manual", 200000)
+    source.recalculate()
+    assert source.result.surplus_w == counted
+    assert (egt.WARN_SURPLUS_STALE in source.result.warnings) is (counted == 0)
 
 
 def test_frozen_surplus_does_not_charge():

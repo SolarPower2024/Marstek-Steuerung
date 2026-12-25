@@ -833,6 +833,7 @@
           "egt_phase_sensor": "Leistung der Speicherphase (W)",
           "egt_battery_ac_sensor": "Batterie-AC-Leistung (W)",
           "egt_ev_power_sensor": "Wallbox-Leistung (W, optional)",
+          "egt_manual_surplus_entity": "Von Hand eingetragener Überschuss (optional)",
           "egt_phase_limit_w": "Phasenlimit (W)",
           "egt_capacity_kwh": "Batteriekapazität (kWh)",
           "egt_pv_remaining_factor": "Faktor PV-Restprognose",
@@ -853,7 +854,8 @@
           "egt_phase_sensor": "Fehlt der Wert, wird Laden gesperrt.",
           "egt_source_max_age_s": "Ein älterer Wert ungleich 0 gilt als eingefroren: Überschuss zählt dann als 0, eine alte Phase sperrt das Laden, ein alter Lieferanten-Bezug oder eine alte Einspeisung macht den Sensor nicht verfügbar.",
           "egt_battery_ac_sensor": "Negativ beim Laden, positiv beim Entladen.",
-          "egt_ev_power_sensor": "Lädt das Auto, gilt der PV-Prognose-Zweig nicht."
+          "egt_ev_power_sensor": "Lädt das Auto, gilt der PV-Prognose-Zweig nicht.",
+          "egt_manual_surplus_entity": "Helfer, dessen Wert der Überschuss-Sensor weitergibt, wenn seine Quelle ausfällt. Solange beide übereinstimmen, gilt der feste Wert nicht als eingefroren."
         }
       }
     },

@@ -821,6 +821,7 @@
           "egt_phase_sensor": "Power of the battery phase (W)",
           "egt_battery_ac_sensor": "Battery AC power (W)",
           "egt_ev_power_sensor": "EV charger power (W, optional)",
+          "egt_manual_surplus_entity": "Surplus entered by hand (optional)",
           "egt_phase_limit_w": "Phase limit (W)",
           "egt_capacity_kwh": "Battery capacity (kWh)",
           "egt_pv_remaining_factor": "PV forecast factor",
@@ -841,7 +842,8 @@
           "egt_phase_sensor": "Missing value blocks charging.",
           "egt_source_max_age_s": "An older value other than 0 counts as frozen: the surplus is then taken as 0, an old phase value blocks charging, an old supplier import or export makes the sensor unavailable.",
           "egt_battery_ac_sensor": "Negative while charging, positive while discharging.",
-          "egt_ev_power_sensor": "While the EV charges, the PV forecast branch is off."
+          "egt_ev_power_sensor": "While the EV charges, the PV forecast branch is off.",
+          "egt_manual_surplus_entity": "Helper whose value the surplus sensor passes on when its source is down. While both match, the constant value does not count as frozen."
         }
       }
     },
