@@ -76,6 +76,10 @@ der Leistungswerte“ nicht mehr geschrieben wurde, gilt als hängende Quelle.
 Überschuss → zählt als 0 (Warnung `surplus_stale`), Phase → Laden gesperrt,
 Bezug Lieferant/Einspeisung → kein Wert (Bezug EEG wird nicht geprüft). Ein alter Wert 0 ist zulässig, weil viele
 Quellen eine unveränderte 0 nicht erneut schreiben.
+Ein von Hand eingetragener Überschuss (Ersatzwert bei ausgefallener Quelle)
+ändert sich nie von selbst. Ist sein Helfer unter „Von Hand eingetragener
+Überschuss“ gewählt und stimmt er mit dem Überschuss-Sensor überein, gilt der
+Wert unbegrenzt.
 
 Fehlt eine Pflichtquelle, ist der Sensor `unavailable`; der Regler behandelt
 das wie einen ausgefallenen Regelsensor. Eigene Einspeisung und Wallbox sind

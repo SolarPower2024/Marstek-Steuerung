@@ -18,13 +18,21 @@ import asyncio
 
 import pytest
 from pymodbus.exceptions import ConnectionException
-from pymodbus.pdu import ExceptionResponse
 
 from custom_components.omnibattery.infra.modbus_client import (
     BLOCK_REFUSED,
+    ExceptionResponse,
     MarstekModbusClient,
     _backoff_jitter,
 )
+
+
+def _exception_response():
+    """Exception 2 to function 3, for pymodbus before and since 3.17."""
+    try:
+        return ExceptionResponse(dev_id=1, function_code=3, exception_code=2)
+    except TypeError:
+        return ExceptionResponse(3, 2)
 
 
 class _Result:
@@ -88,7 +96,7 @@ def test_read_success_returns_registers():
 
 
 def test_block_read_exception_response_returns_block_refused():
-    fake = _FakeClient(read_results=[ExceptionResponse(3, 2)])
+    fake = _FakeClient(read_results=[_exception_response()])
     c = _client_with_fake(fake)
     assert asyncio.run(c.async_read_block(0xA41A, 4, retry_delay=0)) is BLOCK_REFUSED
 
@@ -101,7 +109,7 @@ def test_block_read_transport_failure_returns_none(failure):
 
 
 def test_register_read_exception_response_returns_none():
-    fake = _FakeClient(read_results=[ExceptionResponse(3, 2)])
+    fake = _FakeClient(read_results=[_exception_response()])
     c = _client_with_fake(fake)
     assert asyncio.run(c.async_read_register(0xA41A, retry_delay=0)) is None
 

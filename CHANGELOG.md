@@ -1,12 +1,13 @@
 # Changelog
 
-## [Unreleased]
+## [2.0.7] - Fork
 
 ### Fixed
 
 - **Beim Beenden oder Neustart von Home Assistant stoppt die Batterie.** Bisher lief der letzte Lade- oder Entladebefehl ungeregelt weiter, bis die Integration wieder da war. Jetzt gilt dasselbe wie beim Neuladen der Integration: 0 W und Steuerung zurück an die Batterie, höchstens 20 s lang versucht.
-- **EEG-Netzvorgabe erkennt eingefrorene Quellen.** Schreibt eine Quelle einen Leistungswert ungleich 0 länger als „Max. Alter der Leistungswerte“ (neu in den Optionen, Standard 300 s) nicht mehr, zählt der Überschuss als 0, eine alte Phase sperrt das Laden, ein alter Wert für Lieferanten-Bezug oder eigene Einspeisung ergibt keine Vorgabe. Ein alter Wert 0 bleibt zulässig.
+- **EEG-Netzvorgabe erkennt eingefrorene Quellen.** Schreibt eine Quelle einen Leistungswert ungleich 0 länger als „Max. Alter der Leistungswerte“ (neu in den Optionen, Standard 300 s) nicht mehr, zählt der Überschuss als 0, eine alte Phase sperrt das Laden, ein alter Wert für Lieferanten-Bezug oder eigene Einspeisung ergibt keine Vorgabe. Ein alter Wert 0 bleibt zulässig. Ein von Hand eingetragener Überschuss gilt nicht als eingefroren, wenn sein Helfer unter „Von Hand eingetragener Überschuss“ gewählt ist (neu in den Optionen).
 - **evcc-Netzladen rechnet ohne realen Netzsensor mit dem echten Netzbezug.** Ist die EEG-Netzvorgabe der Regelsensor, wurde deren Vorgabewert als Hausbezug genommen und das Peak-Limit damit zu spät erreicht.
+- **Integration startet auch mit pymodbus 3.17.** Dort wurde eine Klasse umbenannt, die Integration ließ sich damit nicht laden. Home Assistant liefert derzeit eine ältere Version aus und war nicht betroffen.
 
 ## [2.0.6] - Fork
 

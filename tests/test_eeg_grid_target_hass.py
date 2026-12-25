@@ -76,6 +76,7 @@ async def test_options_step_saves_sources_and_parameters(hass: HomeAssistant) ->
 
     user_input = {CONF_EGT_ENABLED: True, **ENT, **EGT_PARAM_DEFAULTS, CONF_EGT_PV_ONLY_HOLD_MIN: 10}
     user_input.pop(CONF_EGT_EV_POWER_SENSOR)
+    user_input["egt_manual_surplus_entity"] = "input_number.manual"
     with patch.object(hass.config_entries, "async_reload", return_value=True):
         result = await flow.async_step_eeg_grid_target(user_input)
         await hass.async_block_till_done()
@@ -84,6 +85,7 @@ async def test_options_step_saves_sources_and_parameters(hass: HomeAssistant) ->
     assert entry.data[CONF_EGT_PHASE_SENSOR] == "sensor.phase"
     assert entry.data[CONF_EGT_PV_ONLY_HOLD_MIN] == 10.0
     assert CONF_EGT_EV_POWER_SENSOR not in entry.data
+    assert entry.data["egt_manual_surplus_entity"] == "input_number.manual"
     assert entry.data["consumption_sensor"] == "sensor.grid"
 
 

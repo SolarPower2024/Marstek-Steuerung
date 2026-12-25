@@ -2014,6 +2014,8 @@ class OptionsFlowHandler(OptionsFlow):
             domains = (
                 ["sensor", "number", "input_number"]
                 if key in ("egt_soc_max_entity", "egt_soc_min_entity")
+                else ["number", "input_number"]
+                if key == "egt_manual_surplus_entity"
                 else ["sensor"]
             )
             schema[entity_field(key)] = EntitySelector(EntitySelectorConfig(domain=domains))

@@ -33,6 +33,7 @@ from ..const.integration_const import (
     CONF_EGT_EXPORT_SENSOR,
     CONF_EGT_FEED_IN_SENSOR,
     CONF_EGT_FORECAST_HYSTERESIS_KWH,
+    CONF_EGT_MANUAL_SURPLUS_ENTITY,
     CONF_EGT_PHASE_LIMIT_ENABLED,
     CONF_EGT_PHASE_LIMIT_W,
     CONF_EGT_PHASE_SENSOR,
@@ -217,6 +218,14 @@ class EegGridTargetSource:
         age = self._age_s(entity_id)
         return age is not None and age > max_age_s
 
+    def _surplus_entered_by_hand(self, surplus_w: float) -> bool:
+        """Whether the surplus sensor passes on the value entered by hand.
+
+        Such a value stays constant by design and must not count as frozen.
+        """
+        manual = self._number(self.data.get(CONF_EGT_MANUAL_SURPLUS_ENTITY))
+        return manual is not None and abs(manual - surplus_w) < 1.0
+
     def build_input(self) -> EegGridTargetInput | None:
         data = self.data
         max_age = number_param(data, CONF_EGT_SOURCE_MAX_AGE_S)
@@ -269,6 +278,7 @@ class EegGridTargetSource:
             surplus_stale=(
                 required[CONF_EGT_FEED_IN_SENSOR] < 0
                 and self._frozen(data.get(CONF_EGT_FEED_IN_SENSOR), max_age)
+                and not self._surplus_entered_by_hand(required[CONF_EGT_FEED_IN_SENSOR])
             ),
         )
 
