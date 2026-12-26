@@ -3,7 +3,14 @@
 When the battery has not been full for longer than a configurable number of
 days, discharge is limited to peak shaving until it is full again. Charging
 from solar surplus is not touched, so the battery fills over one or several
-days; there is no grid charging.
+days; there is no grid charging and no deadline.
+
+While due, surplus may charge up to 100 % even if the configured max SOC is
+lower, and neither the 3.60 V top-cell hold nor the charge hysteresis ends the
+charge early - exactly as during the weekly full charge (``charge_unlocked``).
+The configured max SOC itself is never changed. On a battery with a hardware
+cutoff register (v2) the register is raised to 100 % for that time and set
+back to the configured value afterwards (``async_sync_charge_cutoff``).
 
 The block reuses the "peaks only" path of capacity protection: while a full
 charge is due, the *effective* SOC threshold of capacity protection is raised
@@ -20,6 +27,7 @@ also while the feature is off, and persisted across restarts.
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -41,6 +49,10 @@ FULL_CHARGE_DUE_SOC_THRESHOLD = 100
 _REFRESH_WHILE_FULL = timedelta(minutes=10)
 # Coalesce writes to storage.
 _SAVE_DELAY_S = 10
+# Write the same hardware cutoff again only after this long: the register is
+# polled every few seconds, and a refused write must not be repeated each cycle.
+_CUTOFF_RETRY_S = 120.0
+_FULL_SOC = 100
 
 STATE_DISABLED = "disabled"
 STATE_NORMAL = "normal"
@@ -80,6 +92,11 @@ class FullChargeDueManager:
         self._due_since: datetime | None = None
         self._was_due = False
         self._was_full = False
+        self._weekly_was_complete: bool | None = None
+        # Batteries whose hardware cutoff this manager raised, and the last
+        # write per battery as (target %, monotonic time).
+        self._cutoff_raised: set[str] = set()
+        self._cutoff_written: dict[str, tuple[int, float]] = {}
 
     # ------------------------------------------------------------------ config
     @property
@@ -162,6 +179,18 @@ class FullChargeDueManager:
         ]
         return bool(batteries) and all(is_full(c) for c in batteries)
 
+    def _weekly_just_completed(self) -> bool:
+        """Return True once when the weekly full charge has completed.
+
+        Its completion clears the cutoff counters before this manager runs, so
+        a battery that its BMS cut off below 100 % no longer looks full here.
+        """
+        complete = bool(
+            getattr(self._controller, "weekly_full_charge_complete", False)
+        )
+        before, self._weekly_was_complete = self._weekly_was_complete, complete
+        return complete and before is False
+
     def is_due(self, now: datetime | None = None) -> bool:
         """Return True when the feature is on and the last full charge is too old."""
         if not self.enabled or self.last_full is None:
@@ -174,7 +203,7 @@ class FullChargeDueManager:
         now = now or dt_util.utcnow()
         changed = False
 
-        full = self._fleet_full()
+        full = self._weekly_just_completed() or self._fleet_full()
         if full:
             if (
                 self.last_full is None
@@ -220,6 +249,95 @@ class FullChargeDueManager:
         if self.is_due():
             return max(float(configured), float(FULL_CHARGE_DUE_SOC_THRESHOLD))
         return configured
+
+    # ------------------------------------------------- charging to 100 % while due
+    def _in_force(self) -> bool:
+        """Due, and capacity protection is on to enforce it."""
+        return self.is_due() and bool(
+            getattr(self._controller, "capacity_protection_enabled", False)
+        )
+
+    def _hardware_batteries(self) -> list:
+        """Automatic batteries whose charge ends at a hardware cutoff register."""
+        ctrl = self._controller
+        backup_active = getattr(ctrl, "_is_backup_function_active", None)
+        return [
+            c
+            for c in getattr(ctrl, "coordinators", [])
+            if getattr(c, "data", None)
+            and getattr(getattr(c, "capabilities", None), "hardware_soc_cutoff", False)
+            and not getattr(c, "battery_manual_mode_enabled", False)
+            and getattr(c, "is_available", True)
+            and not (callable(backup_active) and backup_active(c))
+        ]
+
+    def _configured_max_soc(self, coordinator: Any) -> int:
+        """The user's max SOC; ``coordinator.max_soc`` mirrors the register."""
+        read = getattr(
+            getattr(self._controller, "_weekly_charge_mgr", None),
+            "_get_configured_max_soc",
+            None,
+        )
+        return int(read(coordinator)) if callable(read) else int(coordinator.max_soc)
+
+    def charge_unlocked(self) -> bool:
+        """Return True while surplus may charge the batteries to 100 %.
+
+        Only once every hardware cutoff allows it: before, the battery would
+        refuse a commanded charge and count as not delivering.
+        """
+        return self._in_force() and all(
+            c.max_soc >= _FULL_SOC for c in self._hardware_batteries()
+        )
+
+    def user_charge_ceiling(self, coordinator: Any) -> int | None:
+        """The configured max SOC while its hardware cutoff is raised, else None."""
+        if getattr(coordinator, "name", None) not in self._cutoff_raised:
+            return None
+        return self._configured_max_soc(coordinator)
+
+    async def async_sync_charge_cutoff(self) -> None:
+        """Raise the hardware charge cutoffs while due, restore them afterwards.
+
+        Setup writes the configured max SOC to the register, so a restart in
+        between needs no stored state.
+        """
+        in_force = self._in_force()
+        weekly = getattr(self._controller, "_weekly_charge_mgr", None)
+        weekly_active = getattr(weekly, "is_active", None)
+        if callable(weekly_active) and weekly_active():
+            return  # the weekly full charge raises and restores by itself
+        for coordinator in self._hardware_batteries():
+            name = coordinator.name
+            raised = name in self._cutoff_raised
+            if in_force:
+                target = _FULL_SOC
+                if coordinator.max_soc >= target:
+                    continue
+            elif raised:
+                target = self._configured_max_soc(coordinator)
+                if coordinator.max_soc == target:
+                    self._cutoff_raised.discard(name)
+                    self._cutoff_written.pop(name, None)
+                    continue
+            else:
+                continue
+            last = self._cutoff_written.get(name)
+            now = time.monotonic()
+            if last is not None and last[0] == target and now - last[1] < _CUTOFF_RETRY_S:
+                continue
+            self._cutoff_written[name] = (target, now)
+            self._cutoff_raised.add(name)
+            if await coordinator.set_charge_cutoff(target):
+                _LOGGER.info(
+                    "%s: Full charge due: hardware charge cutoff set to %d%%", name, target
+                )
+            else:
+                _LOGGER.warning(
+                    "%s: Full charge due: setting the hardware charge cutoff to "
+                    "%d%% failed, next try in %.0f s",
+                    name, target, _CUTOFF_RETRY_S,
+                )
 
     # ------------------------------------------------------------- diagnostics
     def status(self, now: datetime | None = None) -> dict:

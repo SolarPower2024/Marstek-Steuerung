@@ -2147,7 +2147,29 @@ class ChargeDischargeController:
 
     def _weekly_full_charge_unlocked(self) -> bool:
         """Return True when charging to 100% should bypass configured max SOC."""
-        return self._weekly_charge_mgr.is_active()
+        return self._weekly_charge_mgr.is_active() or (
+            ChargeDischargeController._full_charge_due_unlocked(self)
+        )
+
+    def _full_charge_due_unlocked(self) -> bool:
+        """FORK: surplus may charge to 100 % while the full-charge obligation is due.
+
+        Not while something else asks for a charge of its own (evcc grid
+        charge, manual charge slot): that may come from the grid and stays
+        within the configured max SOC.
+        """
+        manager = getattr(self, "_full_charge_due_mgr", None)
+        if manager is None or not manager.charge_unlocked():
+            return False
+        if ChargeDischargeController._evcc_effective_request(self) == _evcc.REQUEST_GRID_CHARGE:
+            return False
+        for coordinator in self.coordinators:
+            manual = self._slot_manual_direction_for(
+                self._get_active_slot(coordinator, "any"), coordinator
+            )
+            if manual is not None and manual[0] == "charge":
+                return False
+        return True
 
     def _slot_charge_soc_max(self, coordinator) -> Optional[int]:
         """Return the active charge slot's SOC ceiling override, or None."""
@@ -2174,6 +2196,12 @@ class ChargeDischargeController:
         if slot_cap is not None:
             return slot_cap, "slot_soc_override"
 
+        # FORK: full-charge obligation - the raised hardware cutoff is not the
+        # user's max SOC.
+        manager = getattr(self, "_full_charge_due_mgr", None)
+        ceiling = manager.user_charge_ceiling(coordinator) if manager is not None else None
+        if ceiling is not None:
+            return min(coordinator.max_soc, ceiling), "max_soc"
         return coordinator.max_soc, "max_soc"
 
     def _effective_discharge_min_soc(self, coordinator) -> tuple[float, str]:
@@ -6686,6 +6714,7 @@ class ChargeDischargeController:
         full_charge_due_mgr = getattr(self, "_full_charge_due_mgr", None)
         if full_charge_due_mgr is not None:
             full_charge_due_mgr.update()
+            await full_charge_due_mgr.async_sync_charge_cutoff()
 
         # Refresh all operation blockers before mode dispatch and PD early returns.
         # This makes charge/discharge permission a shared registry instead of a

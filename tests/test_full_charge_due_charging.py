@@ -1,0 +1,263 @@
+"""FORK: charging to 100 % while the full-charge obligation is due.
+
+The obligation limits discharge until the battery is full, but two things kept
+it from ever getting full: a configured max SOC below 100 %, and the charge
+hysteresis that latched at 3.60 V top-cell voltage with 99 % SOC. Only surplus
+charges; the configured max SOC is never changed.
+"""
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+from types import MethodType, SimpleNamespace
+
+import pytest
+
+from custom_components.omnibattery import ChargeDischargeController
+from custom_components.omnibattery.control import evcc_interface as evcc
+from custom_components.omnibattery.control import full_charge_due as fcd
+from custom_components.omnibattery.control.full_charge_due import FullChargeDueManager
+from custom_components.omnibattery.control.weekly_full_charge import (
+    WeeklyFullChargeManager,
+)
+
+from .test_charge_hysteresis import _controller, _Coord
+
+_CHARGING = 2
+_STANDBY = 1
+
+
+class _Battery(_Coord):
+    """v2: ``max_soc`` mirrors the cutoff register, the entry keeps the setting."""
+
+    def __init__(self, *, soc, max_soc, hardware=True, write_ok=True, **kw):
+        super().__init__(soc=soc, max_soc=max_soc, pct=2, **kw)
+        self.capabilities = SimpleNamespace(
+            hardware_soc_cutoff=hardware, engage_grace_s=0
+        )
+        self._config_entry = SimpleNamespace(
+            data={"batteries": [{"name": self.name, "max_soc": max_soc}]}
+        )
+        self.commanded_charge_power = 200
+        self.data.update(battery_power=200, inverter_state=_CHARGING)
+        self.write_ok = write_ok
+        self.writes: list[int] = []
+
+    async def set_charge_cutoff(self, soc):
+        self.writes.append(soc)
+        return self.write_ok
+
+    def poll(self):
+        """The next poll reads the register back."""
+        if self.writes and self.write_ok:
+            self.max_soc = self.writes[-1]
+
+
+@pytest.fixture
+def mono(monkeypatch):
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(fcd.time, "monotonic", lambda: clock["t"])
+    return clock
+
+
+def _setup(battery, *, due=True, cp=True, request=evcc.REQUEST_NORMAL, manual_slot=None):
+    ctrl = _controller(battery)
+    weekly = WeeklyFullChargeManager.__new__(WeeklyFullChargeManager)
+    weekly._controller = ctrl
+    weekly._bms_cutoff_counts = {}
+    weekly._bms_charge_commanded_at = {battery.name: 0.0}
+    weekly._already_complete_logged = False
+    weekly.is_active = lambda: False
+    ctrl._weekly_charge_mgr = weekly
+    ctrl.weekly_full_charge_complete = False
+    ctrl._non_responsive = SimpleNamespace(is_excluded=lambda _c: False)
+    ctrl._is_backup_function_active = lambda _c: False
+    ctrl._is_manual_slot_owned = lambda _c: False
+    ctrl.capacity_protection_enabled = cp
+    ctrl.full_charge_due_enabled = True
+    ctrl.full_charge_due_interval_days = 7
+    ctrl._evcc = SimpleNamespace(effective_request=lambda _now: request)
+    ctrl._get_active_slot = lambda _c, _d="any": manual_slot
+    ctrl._slot_manual_direction_for = lambda slot, _c: slot and slot["manual"]
+    for name in ("_weekly_full_charge_unlocked", "_effective_charge_max_soc"):
+        setattr(ctrl, name, MethodType(getattr(ChargeDischargeController, name), ctrl))
+    mgr = FullChargeDueManager(None, None, ctrl)
+    mgr.last_full = datetime.now(UTC) - timedelta(days=10 if due else 2)
+    ctrl._full_charge_due_mgr = mgr
+    return ctrl, weekly, mgr
+
+
+def _run(ctrl, weekly, mgr):
+    """One control cycle in the order of the controller."""
+    weekly.tick_bms_cutoff()
+    mgr.update()
+    asyncio.run(mgr.async_sync_charge_cutoff())
+    ChargeDischargeController._refresh_battery_charge_limit_blocks(ctrl)
+    available = ChargeDischargeController._get_available_batteries(ctrl, True, False)
+    return bool(available) and not ctrl._blocks.get(ctrl.coordinators[0])
+
+
+# --- 99 % / 3.60 V --------------------------------------------------------------
+
+def test_top_cell_at_99_percent_does_not_end_the_charge():
+    """Was stuck here: the hysteresis latched, nothing was commanded any more,
+    so the BMS cutoff that ends the obligation could never be confirmed."""
+    battery = _Battery(soc=99, max_soc=100, vmax=3.60)
+    ctrl, weekly, mgr = _setup(battery)
+    for _ in range(50):
+        assert _run(ctrl, weekly, mgr) is True
+    assert mgr.is_due()  # still accepting charge: not full yet
+
+
+def test_bms_cutoff_at_99_percent_ends_the_obligation(bms_cutoff_clock):
+    battery = _Battery(soc=99, max_soc=100, vmax=3.63)
+    ctrl, weekly, mgr = _setup(battery)
+    assert _run(ctrl, weekly, mgr) is True
+    battery.data.update(battery_power=0, inverter_state=_STANDBY)
+    assert _run(ctrl, weekly, mgr) is True
+    assert mgr.is_due(), "a single refusal is no proof"
+    for _ in range(20):
+        _run(ctrl, weekly, mgr)
+    assert not mgr.is_due()
+    assert _run(ctrl, weekly, mgr) is False  # full: normal limits hold again
+    assert battery._hysteresis_active is True
+
+
+def test_pause_of_the_surplus_does_not_count_as_full(bms_cutoff_clock):
+    battery = _Battery(soc=99, max_soc=100, vmax=3.60)
+    ctrl, weekly, mgr = _setup(battery)
+    battery.commanded_charge_power = 0
+    battery.data.update(battery_power=0, inverter_state=_STANDBY)
+    for _ in range(100):
+        assert _run(ctrl, weekly, mgr) is True
+    assert mgr.is_due()
+
+
+def test_not_due_keeps_the_normal_hold():
+    battery = _Battery(soc=99, max_soc=100, vmax=3.60)
+    ctrl, weekly, mgr = _setup(battery, due=False)
+    assert _run(ctrl, weekly, mgr) is False
+
+
+# --- configured max SOC below 100 % -----------------------------------------------
+
+def test_software_max_soc_is_lifted_only_while_due():
+    battery = _Battery(soc=95, max_soc=90, hardware=False, battery_version="v3")
+    ctrl, weekly, mgr = _setup(battery)
+    assert _run(ctrl, weekly, mgr) is True
+    battery.data["battery_soc"] = 100
+    assert _run(ctrl, weekly, mgr) is False
+    assert not mgr.is_due()
+    battery.data["battery_soc"] = 95
+    assert _run(ctrl, weekly, mgr) is False
+    assert battery.max_soc == 90
+    assert battery.writes == []
+
+
+def test_hardware_cutoff_is_raised_and_restored(mono):
+    battery = _Battery(soc=90, max_soc=90)
+    ctrl, weekly, mgr = _setup(battery)
+    # Written, but the register still says 90 %: no charge the BMS would refuse.
+    assert _run(ctrl, weekly, mgr) is False
+    assert _run(ctrl, weekly, mgr) is False
+    assert battery.writes == [100]
+    battery.poll()
+    assert _run(ctrl, weekly, mgr) is True
+
+    battery.data["battery_soc"] = 100
+    assert _run(ctrl, weekly, mgr) is False
+    assert battery.writes == [100, 90]
+    # Until the register reads back the raised value is not the user's ceiling.
+    battery.data["battery_soc"] = 95
+    assert _run(ctrl, weekly, mgr) is False
+    battery.poll()
+    _run(ctrl, weekly, mgr)
+    assert battery.max_soc == 90
+    assert battery.writes == [100, 90]
+    assert mgr.user_charge_ceiling(battery) is None
+    assert battery._config_entry.data["batteries"][0]["max_soc"] == 90
+
+
+def test_refused_cutoff_write_is_retried_slowly(mono):
+    battery = _Battery(soc=90, max_soc=90, write_ok=False)
+    ctrl, weekly, mgr = _setup(battery)
+    for _ in range(50):
+        assert _run(ctrl, weekly, mgr) is False
+    assert battery.writes == [100]
+    mono["t"] += 121
+    _run(ctrl, weekly, mgr)
+    assert battery.writes == [100, 100]
+
+
+def test_switching_the_obligation_off_restores_the_cutoff(mono):
+    battery = _Battery(soc=92, max_soc=90)
+    ctrl, weekly, mgr = _setup(battery)
+    _run(ctrl, weekly, mgr)
+    battery.poll()
+    ctrl.full_charge_due_enabled = False
+    assert _run(ctrl, weekly, mgr) is False
+    assert battery.writes == [100, 90]
+
+
+def test_full_max_soc_needs_no_register_write():
+    battery = _Battery(soc=60, max_soc=100)
+    ctrl, weekly, mgr = _setup(battery)
+    assert _run(ctrl, weekly, mgr) is True
+    assert battery.writes == []
+
+
+# --- never from the grid ----------------------------------------------------------
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"request": evcc.REQUEST_GRID_CHARGE},
+        {"manual_slot": {"manual": ("charge", 1000)}},
+        {"cp": False},
+    ],
+)
+@pytest.mark.parametrize("hardware", [False, True])
+def test_other_charges_keep_the_configured_max_soc(mono, kw, hardware):
+    battery = _Battery(soc=95, max_soc=90, hardware=hardware)
+    ctrl, weekly, mgr = _setup(battery, **kw)
+    for _ in range(3):
+        assert _run(ctrl, weekly, mgr) is False
+        battery.poll()
+
+
+def test_obligation_alone_commands_nothing():
+    """It only opens the ceiling; the controller charges from surplus as before."""
+    battery = _Battery(soc=50, max_soc=100)
+    battery.commanded_charge_power = 0
+    ctrl, weekly, mgr = _setup(battery)
+    _run(ctrl, weekly, mgr)
+    assert battery.commanded_charge_power == 0
+
+
+# --- weekly full charge --------------------------------------------------------------
+
+def test_weekly_completion_counts_as_full():
+    """Its completion clears the BMS cutoff counters in the same cycle."""
+    battery = _Battery(soc=99, max_soc=100)
+    ctrl, _, mgr = _setup(battery)
+    mgr.update()
+    assert mgr.is_due()
+    ctrl.weekly_full_charge_complete = True
+    mgr.update()
+    assert not mgr.is_due()
+
+
+def test_restored_weekly_completion_is_no_new_full_charge():
+    battery = _Battery(soc=60, max_soc=100)
+    ctrl, _, mgr = _setup(battery)
+    ctrl.weekly_full_charge_complete = True  # restored after a restart
+    mgr.update()
+    assert mgr.is_due()
+
+
+def test_weekly_charge_owns_the_register(mono):
+    battery = _Battery(soc=90, max_soc=90)
+    ctrl, weekly, mgr = _setup(battery)
+    weekly.is_active = lambda: True
+    _run(ctrl, weekly, mgr)
+    assert battery.writes == []
