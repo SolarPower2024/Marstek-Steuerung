@@ -412,6 +412,63 @@ def test_old_zero_is_not_frozen():
     assert egt.WARN_SURPLUS_STALE not in source.result.warnings
 
 
+METER = ("sensor.supplier", "sensor.export", "sensor.community")
+OTHERS = ("sensor.phase", "sensor.pv", "sensor.ac", "sensor.ev")
+
+
+def _zero_meter(**override):
+    hass = _hass(**{"sensor.community": 0, "sensor.feed_in": 0, **override})
+    for entity_id in METER:
+        _age(hass, entity_id, 310)
+    return hass
+
+
+def test_meter_frozen_at_zero_gives_no_target():
+    hass = _zero_meter()
+    source = EegGridTargetSource(hass, _entry())
+    source.recalculate()
+    assert source.result is None
+    # The first sign of life brings the value back.
+    hass.states.set("sensor.supplier", 300)
+    source.recalculate()
+    assert source.result.value_w == 300
+
+
+@pytest.mark.parametrize("fresh", METER)
+def test_one_fresh_meter_value_is_enough(fresh):
+    """Also the moment the community import drops to 0: the others follow."""
+    hass = _zero_meter()
+    hass.states.set(fresh, 0)
+    source = EegGridTargetSource(hass, _entry())
+    source.recalculate()
+    assert source.result.real_w == 0
+
+
+def test_old_zeros_are_normal_while_the_community_covers_the_house():
+    hass = _zero_meter(**{"sensor.community": 471})
+    _age(hass, "sensor.community", 20000)
+    source = EegGridTargetSource(hass, _entry())
+    source.recalculate()
+    assert source.result.real_w == 471
+
+
+def test_old_zeros_prove_nothing_without_a_fresh_source():
+    hass = _zero_meter()
+    for entity_id in OTHERS:
+        _age(hass, entity_id, 310)
+    source = EegGridTargetSource(hass, _entry())
+    source.recalculate()
+    assert source.result is not None
+
+
+def test_old_zeros_without_export_sensor_may_be_feed_in():
+    data = {CONF_EGT_ENABLED: True, **ENT}
+    data.pop(CONF_EGT_EXPORT_SENSOR)
+    source = EegGridTargetSource(_zero_meter(), _entry(data))
+    source.recalculate()
+    assert source.result is not None
+
+
 def test_max_age_is_configurable():
     hass = _hass()
     source = EegGridTargetSource(

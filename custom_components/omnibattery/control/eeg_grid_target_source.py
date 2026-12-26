@@ -218,6 +218,45 @@ class EegGridTargetSource:
         age = self._age_s(entity_id)
         return age is not None and age > max_age_s
 
+    def _meter_frozen_at_zero(self, max_age_s: float) -> bool:
+        """Whether the own grid meter hangs while all of its values are 0.
+
+        One old 0 says nothing (see ``_frozen``), and supplier import and
+        export are both 0 for hours while the community covers the house. But
+        supplier import, export AND community import at 0 means no grid
+        exchange at all; a live meter does not show that for minutes without
+        writing a single value. Another power source must be fresh, otherwise
+        Home Assistant itself has no new values and nothing can be told.
+        Without an export sensor three zeros may simply be feed-in.
+        """
+        data = self.data
+        meter = [
+            data.get(key)
+            for key in (
+                CONF_EGT_SUPPLIER_IMPORT_SENSOR,
+                CONF_EGT_EXPORT_SENSOR,
+                CONF_EGT_COMMUNITY_IMPORT_SENSOR,
+            )
+        ]
+        if any(self._number(entity_id) != 0 for entity_id in meter):
+            return False
+        if any((self._age_s(entity_id) or 0) <= max_age_s for entity_id in meter):
+            return False
+        for key in (
+            CONF_EGT_PHASE_SENSOR,
+            CONF_EGT_PV_POWER_SENSOR,
+            CONF_EGT_BATTERY_AC_SENSOR,
+            CONF_EGT_EV_POWER_SENSOR,
+        ):
+            age = self._age_s(data.get(key))
+            if (
+                age is not None
+                and age <= max_age_s
+                and self._number(data.get(key)) is not None
+            ):
+                return True
+        return False
+
     def _surplus_entered_by_hand(self, surplus_w: float) -> bool:
         """Whether the surplus sensor passes on the value entered by hand.
 
@@ -252,6 +291,8 @@ class EegGridTargetSource:
             self._frozen(data.get(key), max_age)
             for key in (CONF_EGT_SUPPLIER_IMPORT_SENSOR, CONF_EGT_EXPORT_SENSOR)
         ):
+            return None
+        if self._meter_frozen_at_zero(max_age):
             return None
         phase = data.get(CONF_EGT_PHASE_SENSOR)
         now = dt_util.utcnow().timestamp()

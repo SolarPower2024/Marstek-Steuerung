@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.0.8] - Fork
+
+### Fixed
+
+- **EEG-Netzvorgabe erkennt auch einen Zähler, der bei 0 W eingefroren ist.** Ein alter Wert 0 allein bleibt zulässig, viele Quellen schreiben eine unveränderte 0 nicht erneut. Stehen aber Lieferanten-Bezug, eigene Einspeisung und EEG-Bezug alle drei auf 0 und sind alle älter als „Max. Alter der Leistungswerte“, während Phase, PV, Batterie-AC oder Wallbox frische Werte liefern, gibt es keine Vorgabe. Ohne Sensor für die eigene Einspeisung wird das nicht geprüft.
+
 ## [2.0.7] - Fork
 
 ### Fixed

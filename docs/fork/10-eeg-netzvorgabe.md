@@ -75,7 +75,12 @@ Eingefrorene Quellen: Ein Leistungswert ungleich 0, der länger als „Max. Alte
 der Leistungswerte“ nicht mehr geschrieben wurde, gilt als hängende Quelle.
 Überschuss → zählt als 0 (Warnung `surplus_stale`), Phase → Laden gesperrt,
 Bezug Lieferant/Einspeisung → kein Wert (Bezug EEG wird nicht geprüft). Ein alter Wert 0 ist zulässig, weil viele
-Quellen eine unveränderte 0 nicht erneut schreiben.
+Quellen eine unveränderte 0 nicht erneut schreiben. Ausnahme: Stehen Bezug
+Lieferant, Einspeisung und Bezug EEG alle auf 0 und sind alle drei älter als die
+Frist, während Phase, PV, Batterie-AC oder Wallbox frisch sind, hängt der
+Zähler → kein Wert. Bezug Lieferant und Einspeisung allein genügen nicht: Deckt
+die EEG das Haus, stehen beide stundenlang auf 0. Ohne Einspeise-Sensor entfällt
+die Prüfung.
 Ein von Hand eingetragener Überschuss (Ersatzwert bei ausgefallener Quelle)
 ändert sich nie von selbst. Ist sein Helfer unter „Von Hand eingetragener
 Überschuss“ gewählt und stimmt er mit dem Überschuss-Sensor überein, gilt der
