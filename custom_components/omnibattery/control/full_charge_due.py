@@ -372,7 +372,8 @@ class FullChargeDueManager:
         """Raise the hardware charge cutoffs while due, restore them afterwards.
 
         Setup writes the configured max SOC to the register, so a restart in
-        between needs no stored state.
+        between needs no stored state. A write the battery did not take then
+        (``charge_cutoff_unconfirmed``) is repeated here.
         """
         in_force = self._in_force()
         weekly = getattr(self._controller, "_weekly_charge_mgr", None)
@@ -381,6 +382,14 @@ class FullChargeDueManager:
             return  # the weekly full charge raises and restores by itself
         for coordinator in self._hardware_batteries():
             name = coordinator.name
+            if (
+                getattr(coordinator, "charge_cutoff_unconfirmed", False)
+                # Until the first read ``max_soc`` only repeats the setting.
+                and "charging_cutoff_capacity" in coordinator.data
+            ):
+                coordinator.charge_cutoff_unconfirmed = False
+                if coordinator.max_soc != self._configured_max_soc(coordinator):
+                    self._cutoff_raised.add(name)
             raised = name in self._cutoff_raised
             if in_force:
                 target = _FULL_SOC
@@ -409,11 +418,11 @@ class FullChargeDueManager:
             self._cutoff_raised.add(name)
             if await coordinator.set_charge_cutoff(target):
                 _LOGGER.info(
-                    "%s: Full charge due: hardware charge cutoff set to %d%%", name, target
+                    "%s: Hardware charge cutoff set to %d%%", name, target
                 )
             else:
                 _LOGGER.warning(
-                    "%s: Full charge due: setting the hardware charge cutoff to "
+                    "%s: Setting the hardware charge cutoff to "
                     "%d%% failed, next try in %.0f s",
                     name, target,
                     _CUTOFF_RETRY_S if tries + 1 < _CUTOFF_FAST_TRIES

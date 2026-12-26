@@ -1714,6 +1714,9 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
         async with self.lock:
             try:
                 ok = await self.driver.set_charge_cutoff(soc_pct)
+                if ok:
+                    # FORK: ``max_soc`` follows only with the next poll.
+                    self.charge_cutoff_written = soc_pct
             except Exception as e:
                 if not self._is_shutting_down:
                     _LOGGER.error("[%s] Exception writing charge cutoff: %s", self.name, e)

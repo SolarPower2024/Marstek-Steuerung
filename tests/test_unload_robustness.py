@@ -132,6 +132,40 @@ def test_stop_of_home_assistant_releases_the_batteries(monkeypatch):
     assert backup.writes == ["quiet"], "keeps supplying the backup output"
 
 
+class _V2(_Battery):
+    """Max SOC lives in a register, which ``max_soc`` mirrors."""
+
+    def __init__(self, name, *, register, configured, rs485_off=False, accepts=True, **kw):
+        super().__init__(name, **kw)
+        self.capabilities.hardware_soc_cutoff = True
+        self.max_soc = register
+        self.rs485_user_disabled = rs485_off
+        self._accepts = accepts
+        self._config_entry = SimpleNamespace(
+            data={"batteries": [{"name": name, "max_soc": configured}]}
+        )
+
+    async def set_charge_cutoff(self, soc):
+        self.writes.append(f"cutoff={soc}")
+        return self._accepts
+
+
+def test_release_restores_a_raised_charge_cutoff(monkeypatch):
+    """Raised to 100 % for a full charge, it stayed there after the unload."""
+    raised = _V2("raised", register=100, configured=90)
+    normal = _V2("normal", register=90, configured=90)
+    refuses = _V2("refuses", register=100, configured=90, accepts=False)
+    handed_back = _V2("handed back", register=100, configured=90, rs485_off=True)
+    not_polled_yet = _V2("not polled yet", register=90, configured=90)
+    not_polled_yet.charge_cutoff_written = 100
+    _stop([raised, normal, refuses, handed_back, not_polled_yet], monkeypatch)
+    released = ["quiet", "standby", "cutoff=90", "rs485=False"]
+    assert raised.writes == released
+    assert normal.writes == ["quiet", "standby", "rs485=False"]
+    assert refuses.writes == not_polled_yet.writes == released
+    assert "cutoff=90" not in handed_back.writes
+
+
 def test_stop_of_home_assistant_does_not_wait_forever(monkeypatch, caplog):
     healthy = _Battery("Venus")
     _stop([_Battery("hangs", hang=True), healthy], monkeypatch, timeout=1.0)

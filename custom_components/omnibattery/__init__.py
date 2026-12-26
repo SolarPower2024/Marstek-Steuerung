@@ -8695,7 +8695,9 @@ async def _async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, opened: li
                        battery_config["max_soc"], battery_config["min_soc"],
                        max_charge_power, max_discharge_power)
 
-            await coordinator.apply_config(
+            # FORK: not taken, a cutoff raised to 100 % for a full charge may still
+            # be in the register; FullChargeDueManager writes it again.
+            coordinator.charge_cutoff_unconfirmed = not await coordinator.apply_config(
                 max_soc_pct=battery_config["max_soc"],
                 min_soc_pct=battery_config["min_soc"],
                 max_charge_power_w=max_charge_power,
@@ -9030,6 +9032,30 @@ async def _async_quiesce_entry(data: dict) -> None:
     await asyncio.sleep(0.3)
 
 
+async def _async_restore_charge_cutoff(coordinator) -> None:
+    """FORK: leave the user's max SOC in the cutoff register.
+
+    It is at 100 % while a full charge runs; nobody lowers it once the
+    integration is gone. A battery handed back with the RS485 switch is not
+    written.
+    """
+    if (
+        not getattr(coordinator.capabilities, "hardware_soc_cutoff", False)
+        or getattr(coordinator, "rs485_user_disabled", False)
+    ):
+        return
+    configured = WeeklyFullChargeManager._get_configured_max_soc(coordinator)
+    written = getattr(coordinator, "charge_cutoff_written", configured)
+    if coordinator.max_soc == configured == written:
+        return
+    if await coordinator.set_charge_cutoff(configured):
+        _LOGGER.info("%s: charge cutoff set back to %d%%", coordinator.name, configured)
+    else:
+        _LOGGER.warning(
+            "%s: charge cutoff could not be set back to %d%%", coordinator.name, configured
+        )
+
+
 async def _async_release_batteries(coordinators: list) -> None:
     """Set the batteries to 0 W and hand control back to them."""
     _LOGGER.info("Shutting down integration - stopping all battery operations")
@@ -9059,6 +9085,7 @@ async def _async_release_batteries(coordinators: list) -> None:
             # suppressed during shutdown.
             _LOGGER.info("Setting %s to standby mode", coordinator.name)
             await coordinator.standby()
+            await _async_restore_charge_cutoff(coordinator)
 
             # Disable RS485 Control Mode (return control to battery's internal logic)
             _LOGGER.info("Disabling RS485 control mode for %s", coordinator.name)

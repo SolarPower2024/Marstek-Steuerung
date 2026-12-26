@@ -7,11 +7,13 @@ charges; the configured max SOC is never changed.
 """
 from __future__ import annotations
 
+import inspect
 from datetime import UTC, datetime, timedelta
 from types import MethodType, SimpleNamespace
 
 import pytest
 
+import custom_components.omnibattery as omni
 from custom_components.omnibattery import ChargeDischargeController
 from custom_components.omnibattery.control import evcc_interface as evcc
 from custom_components.omnibattery.control import full_charge_due as fcd
@@ -399,3 +401,58 @@ def test_battery_stuck_at_its_cutoff_does_not_keep_the_obligation(mono):
     assert mgr.is_due()
     _cycles(ctrl, weekly, mgr, mono, 600, a, b)
     assert not mgr.is_due()
+
+
+# --- the register at the start --------------------------------------------------
+
+def _after_failed_setup(register, **kw):
+    battery = _Battery(soc=60, max_soc=90, **kw)
+    battery.max_soc = register
+    battery.charge_cutoff_unconfirmed = True
+    battery.data["charging_cutoff_capacity"] = register
+    return battery
+
+
+def test_cutoff_not_taken_at_the_start_is_written_again(mono):
+    battery = _after_failed_setup(100, write_ok=False)
+    ctrl, weekly, mgr = _setup(battery, due=False)
+    _cycles(ctrl, weekly, mgr, mono, 1)
+    assert battery.writes == [90]
+    assert mgr.user_charge_ceiling(battery) == 90  # software keeps the setting meanwhile
+    _cycles(ctrl, weekly, mgr, mono, 360)
+    assert 5 <= len(battery.writes) <= 8, "bounded"
+    battery.write_ok = True
+    _cycles(ctrl, weekly, mgr, mono, 400, battery)
+    assert battery.max_soc == 90
+    assert mgr.user_charge_ceiling(battery) is None
+
+
+def test_cutoff_that_is_right_after_all_is_not_written(mono):
+    battery = _after_failed_setup(90)
+    ctrl, weekly, mgr = _setup(battery, due=False)
+    _cycles(ctrl, weekly, mgr, mono, 10)
+    assert battery.writes == []
+
+
+def test_unread_register_stays_open_until_it_is_read(mono):
+    """Before the first read ``max_soc`` only repeats the setting."""
+    battery = _after_failed_setup(90)
+    del battery.data["charging_cutoff_capacity"]
+    ctrl, weekly, mgr = _setup(battery, due=False)
+    _cycles(ctrl, weekly, mgr, mono, 3)
+    battery.max_soc = battery.data["charging_cutoff_capacity"] = 100
+    _cycles(ctrl, weekly, mgr, mono, 1)
+    assert battery.writes == [90]
+
+
+def test_handed_back_battery_is_not_written_after_a_failed_setup(mono):
+    battery = _after_failed_setup(100)
+    battery.rs485_user_disabled = True
+    ctrl, weekly, mgr = _setup(battery, due=False)
+    _cycles(ctrl, weekly, mgr, mono, 10)
+    assert battery.writes == []
+
+
+def test_setup_marks_a_rejected_configuration():
+    source = inspect.getsource(omni._async_setup_entry)
+    assert "coordinator.charge_cutoff_unconfirmed = not await coordinator.apply_config(" in source
