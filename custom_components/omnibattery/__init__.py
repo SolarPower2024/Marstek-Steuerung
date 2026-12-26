@@ -2175,6 +2175,17 @@ class ChargeDischargeController:
                 return False
         return True
 
+    def _full_charge_unlocked_for(self, coordinator, unlocked: bool) -> bool:
+        """FORK: narrow ``_weekly_full_charge_unlocked`` to one battery.
+
+        The full-charge obligation opens each battery on its own; the weekly
+        full charge always opens all of them.
+        """
+        manager = getattr(self, "_full_charge_due_mgr", None)
+        if not unlocked or manager is None or self._weekly_charge_mgr.is_active():
+            return unlocked
+        return manager.charge_unlocked_for(coordinator)
+
     def _slot_charge_soc_max(self, coordinator) -> Optional[int]:
         """Return the active charge slot's SOC ceiling override, or None."""
         slot = self._get_active_slot(coordinator, "charge")
@@ -2223,7 +2234,7 @@ class ChargeDischargeController:
 
     def _refresh_battery_charge_limit_blocks(self) -> None:
         """Expose max-SOC and hysteresis charge availability as per-battery blockers."""
-        weekly_100_unlocked = self._weekly_full_charge_unlocked()
+        fleet_unlocked = self._weekly_full_charge_unlocked()
 
         for coordinator in self.coordinators:
             if ChargeDischargeController._is_battery_manual_owned(coordinator):
@@ -2264,6 +2275,9 @@ class ChargeDischargeController:
                 continue
             self.remove_charge_block("bms_cutoff_retry", coordinator=coordinator)
 
+            weekly_100_unlocked = ChargeDischargeController._full_charge_unlocked_for(
+                self, coordinator, fleet_unlocked
+            )
             if weekly_100_unlocked:
                 if coordinator.enable_charge_hysteresis and coordinator._hysteresis_active:
                     _LOGGER.debug("%s: Overriding hysteresis for weekly full charge", coordinator.name)
@@ -2647,7 +2661,9 @@ class ChargeDischargeController:
             
             if is_charging:
                 # Check if weekly full charge is active AND 100% is actually unlocked
-                weekly_100_unlocked = self._weekly_full_charge_unlocked()
+                weekly_100_unlocked = ChargeDischargeController._full_charge_unlocked_for(
+                    self, coordinator, self._weekly_full_charge_unlocked()
+                )
 
                 # Determine effective max SOC (respects slot overrides)
                 effective_max_soc, max_soc_source = self._effective_charge_max_soc(

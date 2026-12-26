@@ -52,6 +52,10 @@ _SAVE_DELAY_S = 10
 # Write the same hardware cutoff again only after this long: the register is
 # polled every few seconds, and a refused write must not be repeated each cycle.
 _CUTOFF_RETRY_S = 120.0
+# A register that still has not taken the value after this many writes is only
+# tried again at the slow interval.
+_CUTOFF_FAST_TRIES = 5
+_CUTOFF_RETRY_SLOW_S = 1800.0
 _FULL_SOC = 100
 
 STATE_DISABLED = "disabled"
@@ -97,6 +101,8 @@ class FullChargeDueManager:
         # write per battery as (target %, monotonic time).
         self._cutoff_raised: set[str] = set()
         self._cutoff_written: dict[str, tuple[int, float]] = {}
+        # Writes of the current target that the register has not taken yet.
+        self._cutoff_tries: dict[str, int] = {}
 
     # ------------------------------------------------------------------ config
     @property
@@ -258,7 +264,11 @@ class FullChargeDueManager:
         )
 
     def _hardware_batteries(self) -> list:
-        """Automatic batteries whose charge ends at a hardware cutoff register."""
+        """Batteries whose hardware cutoff register this manager may write.
+
+        Never one the user handed back with the RS485 switch: it belongs to the
+        manufacturer's app until the user takes it back.
+        """
         ctrl = self._controller
         backup_active = getattr(ctrl, "_is_backup_function_active", None)
         return [
@@ -267,6 +277,7 @@ class FullChargeDueManager:
             if getattr(c, "data", None)
             and getattr(getattr(c, "capabilities", None), "hardware_soc_cutoff", False)
             and not getattr(c, "battery_manual_mode_enabled", False)
+            and not getattr(c, "rs485_user_disabled", False)
             and getattr(c, "is_available", True)
             and not (callable(backup_active) and backup_active(c))
         ]
@@ -281,14 +292,28 @@ class FullChargeDueManager:
         return int(read(coordinator)) if callable(read) else int(coordinator.max_soc)
 
     def charge_unlocked(self) -> bool:
-        """Return True while surplus may charge the batteries to 100 %.
-
-        Only once every hardware cutoff allows it: before, the battery would
-        refuse a commanded charge and count as not delivering.
-        """
-        return self._in_force() and all(
-            c.max_soc >= _FULL_SOC for c in self._hardware_batteries()
+        """Return True while surplus may charge at least one battery to 100 %."""
+        return self._in_force() and any(
+            self._cutoff_open(c)
+            for c in getattr(self._controller, "coordinators", [])
+            if not getattr(c, "battery_manual_mode_enabled", False)
         )
+
+    def charge_unlocked_for(self, coordinator: Any) -> bool:
+        """Return True while surplus may charge this battery to 100 %."""
+        return self._in_force() and self._cutoff_open(coordinator)
+
+    @staticmethod
+    def _cutoff_open(coordinator: Any) -> bool:
+        """Whether the hardware cutoff, if there is one, lets the charge pass.
+
+        Otherwise the battery would refuse a commanded charge and count as not
+        delivering. One battery whose register stays low holds back only itself.
+        """
+        hardware = getattr(
+            getattr(coordinator, "capabilities", None), "hardware_soc_cutoff", False
+        )
+        return not hardware or coordinator.max_soc >= _FULL_SOC
 
     def user_charge_ceiling(self, coordinator: Any) -> int | None:
         """The configured max SOC while its hardware cutoff is raised, else None."""
@@ -313,19 +338,26 @@ class FullChargeDueManager:
             if in_force:
                 target = _FULL_SOC
                 if coordinator.max_soc >= target:
+                    self._cutoff_tries.pop(name, None)
                     continue
             elif raised:
                 target = self._configured_max_soc(coordinator)
                 if coordinator.max_soc == target:
                     self._cutoff_raised.discard(name)
                     self._cutoff_written.pop(name, None)
+                    self._cutoff_tries.pop(name, None)
                     continue
             else:
                 continue
             last = self._cutoff_written.get(name)
             now = time.monotonic()
-            if last is not None and last[0] == target and now - last[1] < _CUTOFF_RETRY_S:
+            if last is None or last[0] != target:
+                self._cutoff_tries[name] = 0
+            tries = self._cutoff_tries.get(name, 0)
+            wait = _CUTOFF_RETRY_S if tries < _CUTOFF_FAST_TRIES else _CUTOFF_RETRY_SLOW_S
+            if tries and now - last[1] < wait:
                 continue
+            self._cutoff_tries[name] = tries + 1
             self._cutoff_written[name] = (target, now)
             self._cutoff_raised.add(name)
             if await coordinator.set_charge_cutoff(target):
@@ -336,7 +368,9 @@ class FullChargeDueManager:
                 _LOGGER.warning(
                     "%s: Full charge due: setting the hardware charge cutoff to "
                     "%d%% failed, next try in %.0f s",
-                    name, target, _CUTOFF_RETRY_S,
+                    name, target,
+                    _CUTOFF_RETRY_S if tries + 1 < _CUTOFF_FAST_TRIES
+                    else _CUTOFF_RETRY_SLOW_S,
                 )
 
     # ------------------------------------------------------------- diagnostics

@@ -261,3 +261,69 @@ def test_weekly_charge_owns_the_register(mono):
     weekly.is_active = lambda: True
     _run(ctrl, weekly, mgr)
     assert battery.writes == []
+
+
+# --- batteries that cannot take part --------------------------------------------------
+
+def _pair(first, second, **kw):
+    ctrl, weekly, mgr = _setup(first, **kw)
+    ctrl.coordinators.append(second)
+    weekly._bms_charge_commanded_at[second.name] = 0.0
+    return ctrl, weekly, mgr
+
+
+def _may_charge(ctrl, battery):
+    available = ChargeDischargeController._get_available_batteries(ctrl, True, False)
+    return battery in available and not ctrl._blocks.get(battery)
+
+
+def _cycles(ctrl, weekly, mgr, mono, n, *polled):
+    for _ in range(n):
+        mono["t"] += 2
+        _run(ctrl, weekly, mgr)
+        for battery in polled:
+            battery.poll()
+
+
+def test_battery_handed_back_by_rs485_is_never_written(mono):
+    a = _Battery(soc=90, max_soc=90, name="A")
+    b = _Battery(soc=60, max_soc=90, name="B")
+    b.rs485_user_disabled = True
+    ctrl, weekly, mgr = _pair(a, b)
+    _cycles(ctrl, weekly, mgr, mono, 500, a, b)
+    assert b.writes == []
+    assert a.writes == [100]
+    assert _may_charge(ctrl, a)
+
+
+def test_battery_handed_back_while_raised_is_not_written(mono):
+    battery = _Battery(soc=92, max_soc=90)
+    ctrl, weekly, mgr = _setup(battery)
+    _cycles(ctrl, weekly, mgr, mono, 2, battery)
+    battery.rs485_user_disabled = True
+    ctrl.full_charge_due_enabled = False
+    _cycles(ctrl, weekly, mgr, mono, 300, battery)
+    assert battery.writes == [100]
+    battery.rs485_user_disabled = False  # back under control: restored
+    _cycles(ctrl, weekly, mgr, mono, 2, battery)
+    assert battery.writes == [100, 90]
+
+
+def test_refusing_register_holds_back_only_its_own_battery(mono):
+    a = _Battery(soc=90, max_soc=90, name="A")
+    b = _Battery(soc=90, max_soc=90, name="B", write_ok=False)
+    ctrl, weekly, mgr = _pair(a, b)
+    _cycles(ctrl, weekly, mgr, mono, 3, a, b)
+    assert _may_charge(ctrl, a)
+    assert not _may_charge(ctrl, b)
+    # Below its own cutoff it charges as usual.
+    b.data["battery_soc"] = 80
+    _cycles(ctrl, weekly, mgr, mono, 1, a, b)
+    assert _may_charge(ctrl, b)
+
+
+def test_refusing_register_is_written_less_and_less_often(mono):
+    battery = _Battery(soc=90, max_soc=90, write_ok=False)
+    ctrl, weekly, mgr = _setup(battery)
+    _cycles(ctrl, weekly, mgr, mono, 1800)  # one hour
+    assert 5 <= len(battery.writes) <= 7
