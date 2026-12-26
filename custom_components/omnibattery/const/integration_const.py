@@ -613,6 +613,11 @@ CONF_EGT_PV_FORECAST_ENABLED = "egt_pv_forecast_enabled"
 EGT_TICK_S = 60
 # Source updates that arrive together are calculated once, this long after the first.
 EGT_BUNDLE_S = 0.1
+# While a full charge is due only surplus may charge, so its values must be this
+# fresh (a shorter configured source age still counts)...
+EGT_DUE_MAX_AGE_S = 120.0
+# ...and without any value the charge ends after this long.
+EGT_DUE_LOST_S = 15.0
 
 
 def capacity_protection_soc_hysteresis(data) -> float:

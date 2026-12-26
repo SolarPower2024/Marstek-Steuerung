@@ -51,6 +51,7 @@ from ..const.integration_const import (
     CONF_EGT_SOURCE_MAX_AGE_S,
     CONF_EGT_SUPPLIER_IMPORT_SENSOR,
     EGT_BUNDLE_S,
+    EGT_DUE_MAX_AGE_S,
     EGT_ENTITY_KEYS,
     EGT_PARAM_DEFAULTS,
     EGT_REQUIRED_KEYS,
@@ -132,6 +133,8 @@ class EegGridTargetSource:
         # set by the controller.
         self.is_urgent: Callable[[float], bool] | None = None
         self._cancel_bundle: Callable[[], None] | None = None
+        # Whether the surplus must be fresh (full charge due); set by the controller.
+        self.surplus_must_be_fresh: Callable[[], bool] | None = None
 
     # --- lifecycle -------------------------------------------------------
 
@@ -258,6 +261,15 @@ class EegGridTargetSource:
         age = self._age_s(entity_id)
         return age is not None and age > max_age_s
 
+    def meter_is_live(self, max_age_s: float) -> bool:
+        """Whether there is a value and the own meter behind it still updates."""
+        if self.result is None:
+            return False
+        return not self._meter_frozen_at_zero(max_age_s) and not any(
+            self._frozen(self.data.get(key), max_age_s)
+            for key in (CONF_EGT_SUPPLIER_IMPORT_SENSOR, CONF_EGT_EXPORT_SENSOR)
+        )
+
     def _meter_frozen_at_zero(self, max_age_s: float) -> bool:
         """Whether the own grid meter hangs while all of its values are 0.
 
@@ -334,6 +346,9 @@ class EegGridTargetSource:
             return None
         if self._meter_frozen_at_zero(max_age):
             return None
+        surplus_max_age = max_age
+        if self.surplus_must_be_fresh is not None and self.surplus_must_be_fresh():
+            surplus_max_age = min(max_age, EGT_DUE_MAX_AGE_S)
         phase = data.get(CONF_EGT_PHASE_SENSOR)
         now = dt_util.utcnow().timestamp()
         return EegGridTargetInput(
@@ -358,7 +373,7 @@ class EegGridTargetSource:
             ),
             surplus_stale=(
                 required[CONF_EGT_FEED_IN_SENSOR] < 0
-                and self._frozen(data.get(CONF_EGT_FEED_IN_SENSOR), max_age)
+                and self._frozen(data.get(CONF_EGT_FEED_IN_SENSOR), surplus_max_age)
                 and not self._surplus_entered_by_hand(required[CONF_EGT_FEED_IN_SENSOR])
             ),
         )

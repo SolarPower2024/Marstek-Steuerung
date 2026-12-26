@@ -2165,15 +2165,19 @@ class ChargeDischargeController:
         manager = getattr(self, "_full_charge_due_mgr", None)
         if manager is None or not manager.charge_unlocked():
             return False
+        return not ChargeDischargeController._other_charge_requested(self)
+
+    def _other_charge_requested(self) -> bool:
+        """FORK: evcc grid charge or a manual charge slot runs."""
         if ChargeDischargeController._evcc_effective_request(self) == _evcc.REQUEST_GRID_CHARGE:
-            return False
+            return True
         for coordinator in self.coordinators:
             manual = self._slot_manual_direction_for(
                 self._get_active_slot(coordinator, "any"), coordinator
             )
             if manual is not None and manual[0] == "charge":
-                return False
-        return True
+                return True
+        return False
 
     def _full_charge_unlocked_for(self, coordinator, unlocked: bool) -> bool:
         """FORK: narrow ``_weekly_full_charge_unlocked`` to one battery.
@@ -2506,6 +2510,7 @@ class ChargeDischargeController:
         self._refresh_battery_charge_limit_blocks()
         self._refresh_battery_discharge_limit_blocks()
         ChargeDischargeController._refresh_evcc_hold_block(self)  # FORK: evcc interface
+        ChargeDischargeController._refresh_due_supply_block(self)  # FORK: full charge due
 
     def _is_operation_allowed(self, is_charging: bool) -> bool:
         """Return True if the refreshed blocker registry allows this operation."""
@@ -3779,6 +3784,39 @@ class ChargeDischargeController:
             self.set_discharge_block("evcc_hold", "evcc_hold")
         else:
             self.remove_discharge_block("evcc_hold")
+
+    def _refresh_due_supply_block(self) -> None:
+        """FORK: a due full charge never runs on supplier power.
+
+        The EEG grid target is what keeps the charge at the surplus. Without a
+        value the last command would run on for minutes, and with a frozen
+        meter a new house load stays unseen; charging stops then.
+        """
+        if not hasattr(self, "set_charge_block"):
+            return
+        source = getattr(self, "_eeg_grid_target", None)
+        manager = getattr(self, "_full_charge_due_mgr", None)
+        if (
+            source is None
+            or manager is None
+            or source.entity_id is None
+            or source.entity_id != self.consumption_sensor
+            or not manager.surplus_only()
+            or ChargeDischargeController._other_charge_requested(self)
+            or source.meter_is_live(_fork_const.EGT_DUE_MAX_AGE_S)
+        ):
+            self._due_supply_lost_since = None
+            self.remove_charge_block("full_charge_due_no_surplus_data")
+            return
+        now = time.monotonic()
+        if getattr(self, "_due_supply_lost_since", None) is None:
+            self._due_supply_lost_since = now
+        # Ride out a short dropout; a frozen meter has been silent long enough.
+        if source.result is None and now - self._due_supply_lost_since < _fork_const.EGT_DUE_LOST_S:
+            return
+        self.set_charge_block(
+            "full_charge_due_no_surplus_data", "full_charge_due_no_surplus_data"
+        )
 
     def _evcc_grid_charge_batteries(self) -> list:
         """FORK: batteries the grid charge may command (as the PD pool)."""
@@ -8697,6 +8735,9 @@ async def _async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, opened: li
     if egt_configured(entry.data):
         controller._eeg_grid_target = EegGridTargetSource(hass, entry)
         controller._eeg_grid_target.is_urgent = controller._eeg_peak_urgent
+        controller._eeg_grid_target.surplus_must_be_fresh = (
+            controller._full_charge_due_mgr.surplus_only
+        )
         controller._eeg_grid_target.async_start()
         entry.async_on_unload(controller._eeg_grid_target.async_stop)
 

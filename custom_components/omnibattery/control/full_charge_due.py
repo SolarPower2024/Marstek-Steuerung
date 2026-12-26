@@ -306,6 +306,10 @@ class FullChargeDueManager:
             getattr(self._controller, "capacity_protection_enabled", False)
         )
 
+    def surplus_only(self) -> bool:
+        """Return True while the obligation is in force: only surplus may charge."""
+        return self._in_force()
+
     def _hardware_batteries(self) -> list:
         """Batteries whose hardware cutoff register this manager may write.
 

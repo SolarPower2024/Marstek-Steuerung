@@ -50,6 +50,14 @@ bleibt der Kapazitätsschutz unverändert.
   Der gewollte EEG-Bezug `ziel` zählt nicht als zu schonende Hauslast. Deckt
   der Überschuss das Haus, darf geladen werden; Entladen bleibt gesperrt.
   Deckt er es nicht, bleibt der Akku wie bisher stehen.
+- **Fällige Vollladung:** Es lädt nur PV- oder EEG-Überschuss, nie normaler
+  Netzstrom, auch oberhalb des eingestellten Lade-Grenzwerts bis 100 %. Dafür
+  müssen die Werte frisch sein: Ein Überschuss ungleich 0 zählt höchstens 120 s
+  nach dem letzten Schreiben (oder kürzer, falls so eingestellt; von Hand
+  eingetragen unbegrenzt), danach lädt nur eigene Einspeisung. Ohne Vorgabe
+  sperrt nach 15 s der Blocker `full_charge_due_no_surplus_data` das Laden, bei
+  hängendem Zähler nach 120 s. evcc-Netzladen und manuelle Ladefenster sind
+  eigene Aufträge und bleiben davon unberührt.
 - **Peak-Limit:** Der Regler arbeitet mit der größeren der beiden Abweichungen
   `Vorgabe − Zielwert` und `realer Bezug − Peak-Limit`. Der Übergang ist
   stetig, die Ladung wird gekürzt statt ein- und ausgeschaltet. Mit
