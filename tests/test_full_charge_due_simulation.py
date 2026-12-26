@@ -96,6 +96,7 @@ def _run(monkeypatch):
     ctrl._weekly_charge_mgr = SimpleNamespace(
         is_battery_full=lambda _c: soc["value"] >= 100
     )
+    ctrl._backup_cooldown_until = {}
     ctrl.full_charge_due_enabled = True
     ctrl.full_charge_due_interval_days = 7
     ctrl.capacity_protection_soc_hysteresis = 2

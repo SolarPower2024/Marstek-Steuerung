@@ -19,7 +19,8 @@ external automation) is never changed, so nothing outside can reset the block
 by writing that entity.
 
 "Full" means what the weekly full charge already uses: SOC 100 % or a
-confirmed BMS cutoff while a charge is commanded (``is_battery_full``).
+confirmed BMS cutoff while a charge is commanded (``is_battery_full``), for
+every battery that can take part in charging (``_fleet_full``).
 
 The time of the last full charge is tracked whenever the controller runs,
 also while the feature is off, and persisted across restarts.
@@ -56,6 +57,9 @@ _CUTOFF_RETRY_S = 120.0
 # tried again at the slow interval.
 _CUTOFF_FAST_TRIES = 5
 _CUTOFF_RETRY_SLOW_S = 1800.0
+# A battery that cannot take part in charging keeps the obligation up only for
+# this long, so a short communication dropout never counts as "the rest is full".
+NOT_PARTICIPATING_S = 600.0
 _FULL_SOC = 100
 
 STATE_DISABLED = "disabled"
@@ -103,6 +107,8 @@ class FullChargeDueManager:
         self._cutoff_written: dict[str, tuple[int, float]] = {}
         # Writes of the current target that the register has not taken yet.
         self._cutoff_tries: dict[str, int] = {}
+        # Since when (monotonic) a battery cannot take part in charging.
+        self._out_since: dict[str, float] = {}
 
     # ------------------------------------------------------------------ config
     @property
@@ -171,19 +177,56 @@ class FullChargeDueManager:
 
     # ---------------------------------------------------------------- decision
     def _fleet_full(self) -> bool:
-        """Return True when every automatic battery with data counts as full."""
+        """Return True when every battery that can charge counts as full.
+
+        A battery that cannot take part (see ``_can_charge``) is left out once
+        that has lasted ``NOT_PARTICIPATING_S``; until then it keeps its last
+        state, so a dropout never completes the obligation. Without a single
+        battery that can charge nothing is full.
+        """
         ctrl = self._controller
         manager = getattr(ctrl, "_weekly_charge_mgr", None)
         is_full = getattr(manager, "is_battery_full", None)
         if not callable(is_full):
             return False
-        batteries = [
-            c
-            for c in getattr(ctrl, "coordinators", [])
-            if getattr(c, "data", None)
-            and not getattr(c, "battery_manual_mode_enabled", False)
-        ]
-        return bool(batteries) and all(is_full(c) for c in batteries)
+        now = time.monotonic()
+        counted = []
+        any_charging = False
+        for c in getattr(ctrl, "coordinators", []):
+            if getattr(c, "battery_manual_mode_enabled", False):
+                continue
+            name = getattr(c, "name", None)
+            if self._can_charge(c):
+                self._out_since.pop(name, None)
+                any_charging = True
+            elif now - self._out_since.setdefault(name, now) >= NOT_PARTICIPATING_S:
+                continue
+            counted.append(c)
+        return any_charging and all(is_full(c) for c in counted)
+
+    def _can_charge(self, coordinator: Any) -> bool:
+        """Whether this battery can currently be charged at all."""
+        ctrl = self._controller
+        backup_active = getattr(ctrl, "_is_backup_function_active", None)
+        is_excluded = getattr(
+            getattr(ctrl, "_non_responsive", None), "is_excluded", None
+        )
+        data = getattr(coordinator, "data", None)
+        return not (
+            not data
+            or not getattr(coordinator, "is_available", True)
+            or getattr(coordinator, "rs485_user_disabled", False)
+            or not getattr(coordinator, "allow_charge", True)
+            or (callable(backup_active) and backup_active(coordinator))
+            or (callable(is_excluded) and is_excluded(coordinator))
+            # Its register refuses 100 % and it has reached what it allows.
+            or (
+                self._cutoff_tries.get(getattr(coordinator, "name", None), 0)
+                >= _CUTOFF_FAST_TRIES
+                and not self._cutoff_open(coordinator)
+                and data.get("battery_soc", 0) >= coordinator.max_soc
+            )
+        )
 
     def _weekly_just_completed(self) -> bool:
         """Return True once when the weekly full charge has completed.

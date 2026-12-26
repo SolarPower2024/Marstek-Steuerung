@@ -7,7 +7,6 @@ charges; the configured max SOC is never changed.
 """
 from __future__ import annotations
 
-import asyncio
 from datetime import UTC, datetime, timedelta
 from types import MethodType, SimpleNamespace
 
@@ -87,11 +86,17 @@ def _setup(battery, *, due=True, cp=True, request=evcc.REQUEST_NORMAL, manual_sl
     return ctrl, weekly, mgr
 
 
+def _finish(coro):
+    """Run a coroutine that never really waits; no event loop per cycle."""
+    with pytest.raises(StopIteration):
+        coro.send(None)
+
+
 def _run(ctrl, weekly, mgr):
     """One control cycle in the order of the controller."""
     weekly.tick_bms_cutoff()
     mgr.update()
-    asyncio.run(mgr.async_sync_charge_cutoff())
+    _finish(mgr.async_sync_charge_cutoff())
     ChargeDischargeController._refresh_battery_charge_limit_blocks(ctrl)
     available = ChargeDischargeController._get_available_batteries(ctrl, True, False)
     return bool(available) and not ctrl._blocks.get(ctrl.coordinators[0])
@@ -327,3 +332,70 @@ def test_refusing_register_is_written_less_and_less_often(mono):
     ctrl, weekly, mgr = _setup(battery)
     _cycles(ctrl, weekly, mgr, mono, 1800)  # one hour
     assert 5 <= len(battery.writes) <= 7
+
+
+def _out(ctrl, battery, how):
+    if how == "unavailable":
+        battery.is_available = False
+    elif how == "no_data":
+        battery.data = {}
+        battery.is_available = False
+    elif how == "rs485":
+        battery.rs485_user_disabled = True
+    elif how == "backup":
+        ctrl._is_backup_function_active = lambda c: c is battery
+    elif how == "charge_off":
+        battery.allow_charge = False
+    elif how == "excluded":
+        ctrl._non_responsive = SimpleNamespace(is_excluded=lambda c: c is battery)
+
+
+OUT = pytest.mark.parametrize(
+    "how", ["unavailable", "no_data", "rs485", "backup", "charge_off", "excluded"]
+)
+
+
+@OUT
+def test_battery_that_cannot_charge_does_not_keep_the_obligation(mono, how):
+    a = _Battery(soc=100, max_soc=100, name="A")
+    b = _Battery(soc=60, max_soc=100, name="B")
+    ctrl, weekly, mgr = _pair(a, b)
+    _cycles(ctrl, weekly, mgr, mono, 10)
+    _out(ctrl, b, how)
+    # A short dropout proves nothing.
+    _cycles(ctrl, weekly, mgr, mono, int(fcd.NOT_PARTICIPATING_S / 2) - 10)
+    assert mgr.is_due()
+    _cycles(ctrl, weekly, mgr, mono, 20)
+    assert not mgr.is_due()
+
+
+def test_repeated_dropouts_do_not_add_up(mono):
+    a = _Battery(soc=100, max_soc=100, name="A")
+    b = _Battery(soc=60, max_soc=100, name="B")
+    ctrl, weekly, mgr = _pair(a, b)
+    for _ in range(4):
+        b.is_available = False
+        _cycles(ctrl, weekly, mgr, mono, int(fcd.NOT_PARTICIPATING_S / 2) - 10)
+        b.is_available = True
+        _cycles(ctrl, weekly, mgr, mono, 1)
+    assert mgr.is_due()
+
+
+@OUT
+def test_without_a_participating_battery_nothing_is_fulfilled(mono, how):
+    battery = _Battery(soc=100, max_soc=100)
+    ctrl, weekly, mgr = _setup(battery)
+    _out(ctrl, battery, how)
+    _cycles(ctrl, weekly, mgr, mono, int(fcd.NOT_PARTICIPATING_S))
+    assert mgr.is_due()
+
+
+def test_battery_stuck_at_its_cutoff_does_not_keep_the_obligation(mono):
+    """Its register refuses 100 %, so it can never get full."""
+    a = _Battery(soc=100, max_soc=90, name="A")
+    b = _Battery(soc=90, max_soc=90, name="B", write_ok=False)
+    ctrl, weekly, mgr = _pair(a, b)
+    _cycles(ctrl, weekly, mgr, mono, 200, a, b)
+    assert mgr.is_due()
+    _cycles(ctrl, weekly, mgr, mono, 600, a, b)
+    assert not mgr.is_due()
