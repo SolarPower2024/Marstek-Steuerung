@@ -140,6 +140,9 @@ from .const import (
     NORMAL_BALANCE_TAPER_CELL_VOLTAGE,
     IDLE_RUNAWAY_POWER_W,
     IDLE_RUNAWAY_GRACE_S,
+    LOST_IDLE_MAX_RETRIES,
+    LOST_IDLE_RETRY_S,
+    LOST_IDLE_RETRY_SLOW_S,
     DISCHARGE_MIN_SOC_REENTRY_MARGIN,
     CONF_FULL_CHARGE_VOLTAGE_TAPER_ENABLED,
     DEFAULT_FULL_CHARGE_VOLTAGE_TAPER_ENABLED,
@@ -1035,6 +1038,7 @@ class ChargeDischargeController:
             "_high_soc_taper_started",
             "_idle_commanded_started",
             "_idle_runaway_handled",
+            "_lost_idle_retries",
         ):
             state = getattr(self, attr, None)
             if state is not None:
@@ -4119,6 +4123,58 @@ class ChargeDischargeController:
         )
         await coordinator.apply_power(intended)
 
+    async def _reassert_lost_idle(self) -> None:
+        """FORK: write a 0 W command again that did not reach the battery.
+
+        Cycles that end early (deadband, no new sample) write nothing. A lost
+        0 W write then let the battery run on at the old power: the controller
+        assumed 0 W and saw no error. Only a battery this controller set to
+        0 W itself and whose polled set-points still say otherwise is written
+        again. The switch-off was already counted by the relay guard when it
+        was commanded; the repeat only carries it out and never switches on.
+        """
+        commanded = getattr(self, "_last_commanded_net_sign", None)
+        if not commanded:
+            return
+        retries = self.__dict__.setdefault("_lost_idle_retries", {})
+        now = time.monotonic()
+        for coordinator in self.coordinators:
+            if commanded.get(coordinator) != 0 or not coordinator.is_available:
+                continue
+            # Someone else commands it: _set_battery_power would refuse anyway.
+            if (
+                ChargeDischargeController._is_battery_manual_owned(coordinator)
+                or getattr(coordinator, "rs485_user_disabled", False)
+                or coordinator in (getattr(self, "_manual_slot_owned", None) or ())
+                or self._is_backup_function_active(coordinator)
+            ):
+                continue
+            net = coordinator.driver.net_power_from_data(coordinator.data or {})
+            if not net:
+                continue
+            idle_since = self._idle_commanded_started.get(coordinator)
+            if (
+                idle_since is not None
+                and (dt_util.utcnow() - idle_since).total_seconds() < LOST_IDLE_RETRY_S
+            ):
+                continue  # the poll may still be older than the command
+            # One episode per commanded stop: a later stop gets its own repeats.
+            count, last, episode = retries.get(coordinator, (0, None, idle_since))
+            if episode != idle_since:
+                count, last = 0, None
+            wait = LOST_IDLE_RETRY_S if count < LOST_IDLE_MAX_RETRIES else LOST_IDLE_RETRY_SLOW_S
+            if last is not None and now - last < wait:
+                continue
+            retries[coordinator] = (count + 1, now, idle_since)
+            log = _LOGGER.warning if count in (0, LOST_IDLE_MAX_RETRIES) else _LOGGER.debug
+            log(
+                "[%s] 0 W command did not reach the battery (it still reads %dW) - "
+                "writing it again (attempt %d)",
+                coordinator.name, net, count + 1,
+            )
+            cycle_trace.put(self, lost_idle=net)
+            await self._set_battery_power(coordinator, 0, 0)
+
     async def _set_battery_power(
         self,
         coordinator: MarstekVenusDataUpdateCoordinator,
@@ -6789,6 +6845,7 @@ class ChargeDischargeController:
             self._log_consumption_sensor_issue(consumption_state)
             if self._phase_safety_pending:
                 await self._apply_phase_safety_review()
+            await ChargeDischargeController._reassert_lost_idle(self)
             return
         self._consumption_sensor_issue = None
 
@@ -6881,6 +6938,7 @@ class ChargeDischargeController:
                     self._last_sensor_report_time = previous_report_time
                 self._cycle_kept_last_command = True
                 cycle_trace.put(self, exit="keep_last")
+                await ChargeDischargeController._reassert_lost_idle(self)
                 return
             # A paced tick that a safety condition needs reviewed runs a normal
             # cycle on its fresh sample: protections never wait for pacing.
@@ -7043,6 +7101,7 @@ class ChargeDischargeController:
                 _LOGGER.debug(
                     "Load sharing: expired wall-clock hold released while within deadband"
                 )
+            await ChargeDischargeController._reassert_lost_idle(self)
             cycle_trace.put(self, exit="deadband")
             return
         

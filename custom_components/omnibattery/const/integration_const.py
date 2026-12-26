@@ -446,6 +446,14 @@ IDLE_RUNAWAY_POWER_W = 100
 # idle; a genuine runaway is still caught, just this many seconds later.
 IDLE_RUNAWAY_GRACE_S = 15
 
+# FORK: a 0 W command the battery did not take is written again (see
+# _reassert_lost_idle). The first repeat waits for a poll that is newer than the
+# command; after the quick repeats a battery that keeps refusing is written only
+# rarely, so it does not hog the bus.
+LOST_IDLE_RETRY_S = 10
+LOST_IDLE_MAX_RETRIES = 5
+LOST_IDLE_RETRY_SLOW_S = 300
+
 # Min-SOC re-entry hysteresis for discharge availability: after a battery empties
 # to min_soc its resting SOC rebounds 1-2% (cell relaxation), which would re-admit
 # it for a sliver of discharge and drop it again — relay on/off ping-pong plus
