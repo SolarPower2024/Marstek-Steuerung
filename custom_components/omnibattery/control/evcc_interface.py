@@ -60,6 +60,10 @@ HOLD_MODE_BLOCK_DISCHARGE = "block_discharge"  # capacity protection off
 # below HANDOVER_MIN_ENGAGE_W is sent.
 HANDOVER_S = 60.0
 HANDOVER_MIN_ENGAGE_W = 100.0
+# After a grid charge the meter keeps showing the charge power until battery and
+# meter have caught up. No discharge for this long after the charge was commanded
+# down: it would be sized to a load that is already gone.
+HANDOVER_SETTLE_S = 12.0
 
 QUARTER_S = 15 * 60
 HEARTBEAT_GRACE_S = 120  # evcc has 2 min of each quarter to write the limit

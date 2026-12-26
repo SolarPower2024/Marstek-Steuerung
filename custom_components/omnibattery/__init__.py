@@ -3804,6 +3804,8 @@ class ChargeDischargeController:
             ChargeDischargeController._reset_pd_after_evcc(self, 0.0, [])
             _LOGGER.info("evcc grid charge stopped for a peak - automatic control resumes")
             return
+        if float(self.previous_power or 0) > 0:
+            self._evcc_settle_until = time.monotonic() + _evcc.HANDOVER_SETTLE_S
         # Hand over: previous_power keeps the charge command, the PD continues
         # from it (_reset_pd_after_evcc already ran in the last grid charge cycle).
         _LOGGER.info(
@@ -3841,6 +3843,44 @@ class ChargeDischargeController:
             _LOGGER.debug("evcc handover: no engage at %.0fW", new_power)
             cycle_trace.put(self, p_evcc_ho=0.0)
             return 0
+        return new_power
+
+    def _apply_evcc_settle(self, new_power, error):
+        """FORK: no discharge while the meter still shows evcc's grid charge.
+
+        The charge is commanded down within two cycles, but battery and meter
+        follow seconds later. Until then the PD reads the charge as house load
+        and winds up a discharge that ends up in the grid. The window runs from
+        the last cycle with a sizeable charge command and never beyond the
+        handover. The battery idles at its minimum charge meanwhile, as in a
+        suppressed flip, so the relay stays engaged for the discharge that may
+        follow. Peak shaving always passes; charging is untouched.
+        """
+        until = getattr(self, "_evcc_settle_until", None)
+        if until is None:
+            return new_power
+        now = time.monotonic()
+        handover_until = getattr(self, "_evcc_handover_until", None) or until
+        previous = float(self.previous_power or 0)
+        min_charge = float(getattr(self, "min_charge_power", 0) or 0)
+        ramping_down = previous > max(_evcc.HANDOVER_MIN_ENGAGE_W, min_charge)
+        if ramping_down:
+            until = self._evcc_settle_until = min(
+                now + _evcc.HANDOVER_SETTLE_S, handover_until
+            )
+        if now >= until or ChargeDischargeController._guard_peak_bypass(self):
+            self._evcc_settle_until = None
+            return new_power
+        # The drop of the charge in the meter is no load step: neither the
+        # derivative nor the feedforward may carry it past the window. While the
+        # charge is still large the feedforward may cut it short.
+        if not ramping_down or new_power < 0:
+            self.previous_error = error
+            self.derivative_filtered = 0.0
+            self._step_candidate = None
+        if new_power < 0:
+            new_power = min(previous, min_charge) if previous > 0 else 0
+            cycle_trace.put(self, p_evcc_settle=new_power)
         return new_power
 
     async def _apply_evcc_grid_charge(self, sensor_raw: float, physical: float | None) -> bool:
@@ -7313,6 +7353,8 @@ class ChargeDischargeController:
         # Applied before the zero-cross hold, minimum power and relay guard, so no
         # stage downstream lifts it to a minimum discharge or counts a switch.
         new_power = ChargeDischargeController._apply_capacity_protection_discharge_block(self, new_power)
+        # FORK: a grid charge evcc just ended still shows in the meter.
+        new_power = ChargeDischargeController._apply_evcc_settle(self, new_power, error)
 
         # ZERO-CROSS HOLD: a charge<->discharge flip must survive the actuator
         # settle window before it becomes a real opposite-direction command (see
