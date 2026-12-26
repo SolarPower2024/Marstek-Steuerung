@@ -9,6 +9,7 @@
 - **Abgeschlossene wöchentliche Vollladung zählt für die Vollladungs-Pflicht**, auch wenn die Batterie unter 100 % SOC selbst abgeschaltet hat.
 - **Ein verlorener 0-W-Befehl wird wiederholt.** Kam der Stopp nicht an der Batterie an, lief sie mit der alten Leistung weiter, solange der Regler nichts zu tun sah: Er rechnete schon mit 0 W. Zeigt die Batterie 10 s nach dem Stopp noch einen anderen Sollwert, wird der Stopp erneut geschrieben, fünfmal im Abstand von 10 s und danach alle 5 Minuten. Das schaltet nur ab, nie ein, und zählt nicht erneut zum Schaltbudget.
 - **evcc: kein Entladestoß nach dem Netzladen.** Endete `grid_charge`, zeigte der Zähler die Ladeleistung noch einige Sekunden als Bezug. Der Regler hielt sie für Hausverbrauch und fuhr eine zu große Entladung hoch, die ins Netz ging. Jetzt beginnt eine Entladung frühestens 12 s, nachdem die Ladung heruntergefahren wurde; bis dahin lädt die Batterie höchstens mit Mindestleistung, damit das Relais nicht zusätzlich schaltet. Peak Shaving geht weiterhin sofort vor.
+- **EEG-Netzvorgabe: gleichzeitige Quelländerungen werden gebündelt.** Ein Zählertelegramm ändert mehrere Sensoren kurz nacheinander; bisher rechnete die Vorgabe bei jedem einzeln, kurzzeitig mit einer Mischung aus alten und neuen Werten. Jetzt rechnet sie einmal, 100 ms nach der ersten Änderung. Erreicht der echte Netzbezug das Peak-Limit oder ist Peak Shaving aktiv, rechnet sie weiterhin sofort.
 
 ## [2.0.7] - Fork
 

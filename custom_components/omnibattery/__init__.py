@@ -3396,6 +3396,18 @@ class ChargeDischargeController:
             return None
         return float(self._eeg_grid_target.result.real_w)
 
+    def _eeg_peak_urgent(self, real_w: float) -> bool:
+        """FORK: whether the EEG grid target must not wait for its bundle.
+
+        True while peak shaving is acting or the real import reaches the limit.
+        """
+        if not getattr(self, "capacity_protection_enabled", False):
+            return False
+        if getattr(self, "_capacity_protection_active", False):
+            return True
+        limit = ChargeDischargeController._effective_peak_limit(self)
+        return limit > 0 and real_w >= limit
+
     def _apply_eeg_peak_cap(
         self, sensor_actual: float, active_target: float, physical_actual: float,
         estimated_house_load: float, limit: float, original_target: float, avg_soc: float,
@@ -8668,6 +8680,7 @@ async def _async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, opened: li
     controller._eeg_grid_target = None
     if egt_configured(entry.data):
         controller._eeg_grid_target = EegGridTargetSource(hass, entry)
+        controller._eeg_grid_target.is_urgent = controller._eeg_peak_urgent
         controller._eeg_grid_target.async_start()
         entry.async_on_unload(controller._eeg_grid_target.async_stop)
 

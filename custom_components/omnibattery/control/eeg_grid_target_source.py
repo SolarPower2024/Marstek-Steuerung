@@ -1,8 +1,8 @@
 """FORK: runtime wrapper of the EEG grid target (docs/fork/10-eeg-netzvorgabe.md).
 
 Reads the configured entities, keeps the state of the two oscillation brakes,
-recalculates on every source update plus a periodic tick and notifies the
-sensor. The calculation itself lives in ``eeg_grid_target`` (pure).
+recalculates on source updates (those arriving together only once) plus a
+periodic tick and notifies the sensor. The calculation itself lives in ``eeg_grid_target`` (pure).
 
 A missing required source yields no result: the sensor goes unavailable and
 the controller handles a missing consumption sensor as it always does, instead
@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import callback
 from homeassistant.helpers.event import (
+    async_call_later,
     async_track_state_change_event,
     async_track_time_interval,
 )
@@ -49,6 +50,7 @@ from ..const.integration_const import (
     CONF_EGT_SOC_SENSOR,
     CONF_EGT_SOURCE_MAX_AGE_S,
     CONF_EGT_SUPPLIER_IMPORT_SENSOR,
+    EGT_BUNDLE_S,
     EGT_ENTITY_KEYS,
     EGT_PARAM_DEFAULTS,
     EGT_REQUIRED_KEYS,
@@ -126,6 +128,10 @@ class EegGridTargetSource:
         self._pv_only_since: float | None = None
         self._listeners: list[Callable[[], None]] = []
         self._unsubs: list[Callable[[], None]] = []
+        # Whether this real grid power (W) needs an immediate reaction (peak);
+        # set by the controller.
+        self.is_urgent: Callable[[float], bool] | None = None
+        self._cancel_bundle: Callable[[], None] | None = None
 
     # --- lifecycle -------------------------------------------------------
 
@@ -155,6 +161,7 @@ class EegGridTargetSource:
 
     @callback
     def async_stop(self) -> None:
+        self._drop_bundle()
         for unsub in self._unsubs:
             try:
                 unsub()
@@ -174,7 +181,40 @@ class EegGridTargetSource:
 
     @callback
     def _on_source(self, _event) -> None:
+        """Bundle updates that arrive together into one calculation.
+
+        One meter telegram writes several entities one after the other. A
+        calculation in between mixes old and new values and starts a control
+        cycle on them. The window counts from the first update, so steady
+        updates cannot push the calculation back. A peak does not wait.
+        """
+        if getattr(self.hass, "loop", None) is None or self._peak_now():
+            self.recalculate()
+        elif self._cancel_bundle is None:
+            self._cancel_bundle = async_call_later(
+                self.hass, EGT_BUNDLE_S, self._on_bundle
+            )
+
+    @callback
+    def _on_bundle(self, _now) -> None:
+        self._cancel_bundle = None
         self.recalculate()
+
+    @callback
+    def _drop_bundle(self) -> None:
+        if self._cancel_bundle is not None:
+            self._cancel_bundle()
+            self._cancel_bundle = None
+
+    def _peak_now(self) -> bool:
+        """Whether the real grid power needs an immediate reaction."""
+        if self.is_urgent is None:
+            return False
+        data = self.data
+        supplier = self._number(data.get(CONF_EGT_SUPPLIER_IMPORT_SENSOR))
+        community = self._number(data.get(CONF_EGT_COMMUNITY_IMPORT_SENSOR))
+        export = self._number(data.get(CONF_EGT_EXPORT_SENSOR))
+        return self.is_urgent((supplier or 0.0) + (community or 0.0) - (export or 0.0))
 
     @callback
     def _on_tick(self, _now) -> None:
@@ -327,6 +367,7 @@ class EegGridTargetSource:
 
     @callback
     def recalculate(self) -> None:
+        self._drop_bundle()  # this calculation reads the same values
         data = self.data
         previous = self.result
         inputs = self.build_input()

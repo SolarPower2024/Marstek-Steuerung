@@ -6,11 +6,16 @@ Run WITHOUT the suite's default ``-p no:homeassistant`` flag, e.g.::
 """
 from __future__ import annotations
 
+from datetime import timedelta
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 
 from custom_components.omnibattery.config_flow import OptionsFlowHandler
 from custom_components.omnibattery.const import DOMAIN
@@ -39,6 +44,13 @@ def _set_states(hass: HomeAssistant) -> None:
         hass.states.async_set(entity_id, str(value))
 
 
+async def _bundle_over(hass: HomeAssistant) -> None:
+    """Let the events arrive and the bundle window pass."""
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=1))
+    await hass.async_block_till_done()
+
+
 async def test_source_tracks_state_changes(hass: HomeAssistant) -> None:
     _set_states(hass)
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_EGT_ENABLED: True, **ENT})
@@ -48,15 +60,15 @@ async def test_source_tracks_state_changes(hass: HomeAssistant) -> None:
     try:
         assert source.result.value_w == -1700
         hass.states.async_set("sensor.feed_in", "-1000")
-        await hass.async_block_till_done()
+        await _bundle_over(hass)
         assert source.result.value_w == -700
         hass.states.async_set("sensor.soc", "unavailable")
-        await hass.async_block_till_done()
+        await _bundle_over(hass)
         assert source.result is None
     finally:
         source.async_stop()
     hass.states.async_set("sensor.feed_in", "-500")
-    await hass.async_block_till_done()
+    await _bundle_over(hass)
     assert source.result is None  # no longer subscribed
 
 

@@ -65,7 +65,7 @@ und `eeg_peak_capped` (Peak-Limit begrenzt gerade).
 | Teil | Datei |
 |---|---|
 | Rechenkern (rein, ohne HA) | `control/eeg_grid_target.py` |
-| Laufzeit: Entitäten lesen, Bremsen-Zustand, Neuberechnung bei jeder Quelländerung + 60-s-Takt | `control/eeg_grid_target_source.py` |
+| Laufzeit: Entitäten lesen, Bremsen-Zustand, Neuberechnung 100 ms nach einer Quelländerung (gleichzeitige gebündelt, am Peak-Limit sofort) + 60-s-Takt | `control/eeg_grid_target_source.py` |
 | Sensor `sensor.omnibattery_system_eeg_grid_target` | `sensors/aggregate_sensors.py` (`EegGridTargetSensor`) |
 | Schalter Phasenlimit / PV-Prognose (ohne Reload) | `switch.py` |
 | Options-Schritt „EEG-Netzvorgabe“ | `config_flow.py` |

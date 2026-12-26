@@ -611,6 +611,8 @@ CONF_EGT_PV_FORECAST_ENABLED = "egt_pv_forecast_enabled"
 # Extra recalculation tick so an expired hold time takes effect without a
 # source update.
 EGT_TICK_S = 60
+# Source updates that arrive together are calculated once, this long after the first.
+EGT_BUNDLE_S = 0.1
 
 
 def capacity_protection_soc_hysteresis(data) -> float:
