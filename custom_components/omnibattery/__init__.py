@@ -1459,8 +1459,16 @@ class ChargeDischargeController:
         """Relay guard bypass: peak discharge or ICP excluded-device protection.
 
         FORK: review 2/9. Not for "conserving"/"charging": those need no
-        immediate engage, so the anti-chatter locks may apply.
+        immediate engage, so the anti-chatter locks may apply. Right after an
+        evcc request a load above the peak limit counts at any SOC: above the
+        threshold it has no action of its own, and the handover lifts the
+        guard's own bypass for large errors.
         """
+        if (
+            getattr(self, "_cp_peak_excess_w", 0.0) > 0
+            and ChargeDischargeController._evcc_handover_active(self)
+        ):
+            return True
         status = getattr(self, "_capacity_protection_status", None) or {}
         return (
             bool(getattr(self, "_capacity_protection_active", False))
@@ -3071,6 +3079,7 @@ class ChargeDischargeController:
         # FORK: re-decided every cycle; only "conserving" and "charging" set it.
         self._capacity_protection_block_discharge = False
         self._cp_spike_stop_request = False  # FORK 2.0 (J): set by "conserving"
+        self._cp_peak_excess_w = 0.0  # FORK: house load above the peak limit
         if not self.capacity_protection_enabled:
             self._capacity_protection_soc_latched = False  # FORK: SOC hysteresis
             self.remove_setpoint_override("capacity_protection")
@@ -3157,6 +3166,8 @@ class ChargeDischargeController:
         if waiting:
             limit = estimated_house_load
         self._capacity_protection_status["peak_waiting"] = waiting
+        if limit > 0:
+            self._cp_peak_excess_w = max(0.0, estimated_house_load - limit)
 
         soc_protected = ChargeDischargeController._capacity_protection_soc_below(self, avg_soc)
         effective_threshold = ChargeDischargeController._capacity_protection_effective_soc_threshold(self)  # FORK
@@ -3920,7 +3931,8 @@ class ChargeDischargeController:
         the last cycle with a sizeable charge command and never beyond the
         handover. The battery idles at its minimum charge meanwhile, as in a
         suppressed flip, so the relay stays engaged for the discharge that may
-        follow. Peak shaving always passes; charging is untouched.
+        follow. Peak shaving always passes; above the SOC threshold only the
+        share above the peak limit does. Charging is untouched.
         """
         until = getattr(self, "_evcc_settle_until", None)
         if until is None:
@@ -3934,7 +3946,14 @@ class ChargeDischargeController:
             until = self._evcc_settle_until = min(
                 now + _evcc.HANDOVER_SETTLE_S, handover_until
             )
-        if now >= until or ChargeDischargeController._guard_peak_bypass(self):
+        excess = getattr(self, "_cp_peak_excess_w", 0.0)
+        shaving = (getattr(self, "_capacity_protection_status", None) or {}).get(
+            "action"
+        ) in ("shaving", "shaving_excluded")
+        if now >= until or (
+            ChargeDischargeController._guard_peak_bypass(self)
+            and (shaving or excess <= 0)
+        ):
             self._evcc_settle_until = None
             return new_power
         # The drop of the charge in the meter is no load step: neither the
@@ -3945,7 +3964,10 @@ class ChargeDischargeController:
             self.derivative_filtered = 0.0
             self._step_candidate = None
         if new_power < 0:
-            new_power = min(previous, min_charge) if previous > 0 else 0
+            if excess > 0:
+                new_power = max(new_power, -excess)
+            else:
+                new_power = min(previous, min_charge) if previous > 0 else 0
             cycle_trace.put(self, p_evcc_settle=new_power)
         return new_power
 

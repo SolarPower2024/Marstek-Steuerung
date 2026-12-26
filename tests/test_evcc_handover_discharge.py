@@ -31,6 +31,7 @@ T0 = datetime(2026, 1, 1, tzinfo=UTC)
 CHARGE_W = 1800
 TARGET_W = 20.0
 END_S = 60  # evcc switches to "normal"
+_TARGET = {"read": lambda _ctrl: TARGET_W}
 
 _REAL = (
     "_compute_pd_new_power", "_check_feedforward_step", "_compute_no_pd_new_power",
@@ -94,7 +95,7 @@ def _simulate(monkeypatch, house, *, battery_lag, meter_lag, poll, seconds=180, 
         _battery_power_limit=lambda _c, _charging: 2500,
         _is_backup_function_active=lambda _c: False,
         get_charge_blockers=lambda _c=None: {}, _manual_slot_owned=set(),
-        _set_battery_power=_set, compute_active_target=lambda: TARGET_W,
+        _set_battery_power=_set, compute_active_target=lambda: _TARGET["read"](ctrl),
         kp=0.35, ki=0.0, kd=0.3, dt=2.0, derivative_tau=3.0,
         max_power_change_per_cycle=800, direction_hysteresis=60,
         saturation_backcalc_threshold=1e9, saturation_backcalc_cycles=3,
@@ -199,3 +200,75 @@ def test_a_kept_pv_charge_cannot_extend_the_window_beyond_the_handover():
     ctrl._evcc_handover_until = omni.time.monotonic() - 1
     assert _settle(ctrl, -400.0) == -400.0
     assert ctrl._evcc_settle_until is None
+
+
+# --- a peak inside the window --------------------------------------------------------
+
+PEAK_LIMIT = 4000
+
+
+def _with_capacity_protection(monkeypatch, soc, threshold=40):
+    """Let ``_simulate`` run the real capacity protection."""
+    original = _main_controller
+
+    def _make(holder, calls):
+        ctrl = original(holder, calls)
+        ctrl.coordinators[0].data["battery_soc"] = soc
+        ctrl.__dict__.update(
+            capacity_protection_soc_threshold=threshold, capacity_protection_soc_hysteresis=0,
+            capacity_protection_excluded_devices=False, _excluded_included_adjustment=0.0,
+            _setpoint_offsets={"user_target": TARGET_W}, _setpoint_overrides={},
+            _effective_peak_limit=lambda: ctrl.capacity_protection_limit,
+        )
+        ctrl._non_responsive.is_excluded = lambda _c: False
+        for name in ("_apply_capacity_protection", "_capacity_protection_coordinators",
+                     "compute_active_target_excluding", "set_setpoint_override",
+                     "remove_setpoint_override"):
+            setattr(ctrl, name, MethodType(getattr(ChargeDischargeController, name), ctrl))
+        return ctrl
+
+    monkeypatch.setitem(globals(), "_main_controller", _make)
+    # The override of the capacity protection must reach the cycle's target.
+    monkeypatch.setitem(
+        _TARGET, "read",
+        lambda ctrl: ChargeDischargeController.compute_active_target(ctrl),
+    )
+
+
+@pytest.mark.parametrize("jump", [61, 63, 66, 70])
+@LAGS
+def test_peak_in_the_window_is_covered_at_any_soc(
+    monkeypatch, battery_lag, meter_lag, poll, jump
+):
+    def _house(t):
+        return 300.0 if t < jump else 5500.0
+
+    first, logs = {}, {}
+    for soc in (30, 80):
+        with monkeypatch.context() as patch:
+            _with_capacity_protection(patch, soc)
+            logs[soc] = _simulate(patch, _house, battery_lag=battery_lag,
+                                  meter_lag=meter_lag, poll=poll, limit=PEAK_LIMIT, seconds=110)
+        first[soc] = next(t for t, p, _g in logs[soc] if t >= END_S and p < 0)
+    # Only the 5 s every flip from charging to discharging has to persist are
+    # added: they tell a peak from the charge that still shows in the meter.
+    assert first[80] <= first[30] + 5
+    assert max(g for t, _p, g in logs[80] if first[80] + 14 <= t) <= PEAK_LIMIT
+
+
+@LAGS
+def test_no_burst_without_a_peak_above_the_threshold(monkeypatch, battery_lag, meter_lag, poll):
+    house = 3000.0  # with the charge still on the meter above the limit
+    _with_capacity_protection(monkeypatch, 80)
+    log = _simulate(monkeypatch, lambda _t: house, battery_lag=battery_lag,
+                    meter_lag=meter_lag, poll=poll, limit=PEAK_LIMIT)
+    handover = [p for t, p, _g in log if END_S <= t < END_S + evcc.HANDOVER_SETTLE_S]
+    assert min(handover) >= 0, handover
+
+
+def test_only_the_share_above_the_limit_passes_the_window():
+    ctrl = _settle_ctrl(70.0)
+    ctrl._cp_peak_excess_w = 900.0
+    assert _settle(ctrl, -2500.0) == -900.0
+    assert _settle(ctrl, -400.0) == -400.0
+    assert ctrl._evcc_settle_until is not None
