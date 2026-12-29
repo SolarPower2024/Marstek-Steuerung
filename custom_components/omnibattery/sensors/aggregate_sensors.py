@@ -33,6 +33,7 @@ from ..const.integration_const import (
 from ..drivers.base import DELIVERED_AC_POWER_KEY
 from ..infra.coordinator import MarstekVenusDataUpdateCoordinator
 from ..infra.entity_naming import system_entity_id
+from ..tracking.battery_flows import flows_w, read_flows  # FORK: energy dashboard
 from ..tracking.home_load import (
     has_battery_charging,
     home_balance_is_suspicious,
@@ -1124,3 +1125,74 @@ class EegGridTargetSensor(SensorEntity):
     @property
     def device_info(self):
         return dict(_SYSTEM_DEVICE_INFO)
+
+
+_FLOW_ICONS = {
+    "grid_to_battery": "mdi:transmission-tower-import",
+    "solar_to_battery": "mdi:solar-power",
+    "battery_to_home": "mdi:home-battery",
+    "battery_to_grid": "mdi:transmission-tower-export",
+    "eeg_to_battery": "mdi:account-group",
+}
+
+
+class _BatteryFlowSensor(SensorEntity):
+    """FORK: one battery flow (docs/fork/13-energie-dashboard.md)."""
+
+    _attr_has_entity_name = True
+
+    def __init__(self, flow: str, kind: str) -> None:
+        self._flow = flow
+        key = f"{flow}_{kind}"
+        self._attr_icon = _FLOW_ICONS[flow]
+        self._attr_translation_key = f"system_{key}"
+        self._attr_unique_id = f"marstek_venus_system_{key}"
+        self.entity_id = system_entity_id("sensor", key)
+
+    @property
+    def device_info(self):
+        return dict(_SYSTEM_DEVICE_INFO)
+
+
+class BatteryFlowEnergySensor(_BatteryFlowSensor):
+    """Running total of a battery flow in kWh, for the Energy dashboard."""
+
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_native_unit_of_measurement = "kWh"
+    _attr_suggested_display_precision = 2
+    _attr_should_poll = True
+
+    def __init__(self, tracker, flow: str) -> None:
+        super().__init__(flow, "energy")
+        self._tracker = tracker
+
+    @property
+    def native_value(self) -> float:
+        return round(self._tracker.totals[self._flow], 3)
+
+
+class BatteryFlowPowerSensor(_BatteryFlowSensor):
+    """Live power of a battery flow in W, never negative."""
+
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = "W"
+    _attr_suggested_display_precision = 0
+    _attr_should_poll = False
+
+    def __init__(self, hass, controller, flow: str) -> None:
+        super().__init__(flow, "power")
+        self._hass = hass
+        self._controller = controller
+
+    async def async_added_to_hass(self) -> None:
+        """Publish on every battery refresh, like the other system power sensors."""
+        await super().async_added_to_hass()
+        for coordinator in self._controller.coordinators:
+            self.async_on_remove(coordinator.async_add_listener(self.async_write_ha_state))
+
+    @property
+    def native_value(self) -> int | None:
+        reading = read_flows(self._hass, self._controller)
+        return None if reading is None else round(getattr(flows_w(reading), self._flow))

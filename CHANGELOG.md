@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.1.0] - Fork
+
+Ausgewählte Teile aus Omnibattery 2.1.0, kein vollständiger Merge.
+
+### Added
+
+- **Sensoren für das Energie-Dashboard: woher die Batterie lädt und wohin sie entlädt.** Netz → Batterie, Solar → Batterie, Batterie → Haus und Batterie → Netz, je als Zähler (kWh) und Leistung (W). Passend zur Akku-Option „Getrennt nach Netz, Solar und Haus“ ab Home Assistant 2026.12. Statt der alten Lade- und Entladesensoren verwenden, nicht zusätzlich. Die Zähler beginnen bei 0. Gerechnet wird immer mit dem echten Netzbezug, auch wenn die EEG-Netzvorgabe der Regelsensor ist.
+- **Ladung aus der Energiegemeinschaft zählt als Solar.** Mit eingerichteter EEG-Netzvorgabe enthält Solar → Batterie auch den EEG-Anteil, Netz → Batterie nur den Strom vom Lieferanten. Den Anteil allein zeigt EEG → Batterie. Der EEG-Bezug deckt zuerst das Haus, nur der Rest zählt für die Batterie. Damit das Dashboard aufgeht, muss der EEG-Bezug dort ebenfalls als Solarquelle eingetragen sein, siehe `docs/fork/13-energie-dashboard.md`.
+
+### Fixed
+
+- **Kein Pendeln zwischen 200 W und voller Leistung kurz vor 100 %.** Die Ladereduktion per Zellspannung bleibt jetzt aktiv, bis die Batterie wirklich entlädt (Zelle unter 3,34 V statt 3,44 V). Die letzten Prozent können dadurch länger dauern.
+- **Ein Stopp-Befehl geht nicht mehr verloren, wenn gerade eine Abfrage läuft.** Die Abfrage überschrieb den neuen Sollwert mit dem vorher gelesenen alten, der nächste Stopp galt dann als schon erledigt.
+- **Kein kurzer Lade- oder Entladestoß gegen den Zähler.** Bei gesperrter Entladung konnte eine abschaltende Last eine Ladung auslösen, obwohl das Haus noch Strom bezog, bei gesperrter Ladung umgekehrt.
+- **Batterie wird beim Neuladen auch dann gestoppt, wenn die letzte Abfrage fehlschlug.** Bisher lief sie mit der letzten Leistung weiter. Es gibt einen Versuch von höchstens 10 s, eine fehlende Bestätigung steht im Protokoll.
+- **Unmögliche Energiezählerwerte werden verworfen**, auch Sprünge nach oben, die bisher die Statistik verfälschten.
+- **Venus E v3: Aussetzer des Batteriemanagements** setzen SOC, Spannungen und Kapazität nicht mehr auf 0 (höchstens 5 Minuten überbrückt).
+
 ## [2.0.8] - Fork
 
 ### Fixed

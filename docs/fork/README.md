@@ -15,6 +15,7 @@ Alle Zeilenangaben beziehen sich auf v1.6.0. Bei der Umsetzung immer über den F
 | [10-eeg-netzvorgabe.md](10-eeg-netzvorgabe.md) | Virtueller Netzzähler für Energiegemeinschaften als Regelsensor |
 | [11-version-2.0.md](11-version-2.0.md) | Version 2.0.0: was aus upstream 2.0 übernommen wurde, 15-Minuten-Fenster, Relais-Fixes mit eigenen Schaltern |
 | [12-evcc-schnittstelle.md](12-evcc-schnittstelle.md) | evcc-Schnittstelle wie bei evcc Peak Fronius: Anforderung normal/Netzladen/Halten, Netzladeleistung, Lebenszeichen über das Peak-Limit |
+| [13-energie-dashboard.md](13-energie-dashboard.md) | Sensoren für das Energie-Dashboard: Herkunft und Ziel der Batterieenergie, mit EEG-Anteil |
 
 ## Die wichtigsten Entscheidungen
 

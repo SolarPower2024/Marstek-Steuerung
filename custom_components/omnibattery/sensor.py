@@ -39,7 +39,10 @@ from .energy import (
 )
 from .tracking.home_load import read_total_solar_power_kw
 from .sensors.aggregate_sensors import AGGREGATE_SENSOR_DEFINITIONS, SYSTEM_BATTERY_CELL_POWER_DEFINITION, MarstekVenusAggregateSensor, SystemAlarmSensor, PdControlQualitySensor
+from .tracking.battery_flows import DASHBOARD_FLOWS, EEG_FLOWS  # FORK: energy dashboard
 from .sensors.aggregate_sensors import (  # FORK: diagnostic sensors
+    BatteryFlowEnergySensor,
+    BatteryFlowPowerSensor,
     EegGridTargetSensor,
     FullChargeDueSensor,
     EvccInterfaceSensor,
@@ -199,6 +202,14 @@ async def async_setup_entry(
         # FORK: EEG grid target (docs/fork/10-eeg-netzvorgabe.md)
         if getattr(controller, "_eeg_grid_target", None) is not None:
             entities.append(EegGridTargetSensor(controller._eeg_grid_target))
+        # FORK: energy dashboard (docs/fork/13-energie-dashboard.md)
+        if (tracker := getattr(controller, "_battery_flows", None)) is not None:
+            flows = DASHBOARD_FLOWS
+            if getattr(controller, "_eeg_grid_target", None) is not None:
+                flows += EEG_FLOWS
+            for flow in flows:
+                entities.append(BatteryFlowEnergySensor(tracker, flow))
+                entities.append(BatteryFlowPowerSensor(hass, controller, flow))
 
     has_solar_telemetry = any(
         bool(

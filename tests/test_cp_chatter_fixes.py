@@ -165,9 +165,9 @@ def test_flag_is_cleared_when_protection_is_disabled():
 
 # --- K: clamp in the control cycle -------------------------------------------
 
-def _cycle(*, block: bool, status: dict | None = None, pd_out: float = -500.0):
+def _cycle(*, block: bool, status: dict | None = None, pd_out: float = -500.0, grid: float = 100):
     reported_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
-    controller = _main_controller({"state": _state(100, reported_at)}, [])
+    controller = _main_controller({"state": _state(grid, reported_at)}, [])
     controller.previous_power = 0.0
     controller.last_output_sign = 0
     controller._compute_pd_new_power = lambda *_a: pd_out
@@ -185,7 +185,7 @@ def test_blocked_discharge_is_clamped_to_zero():
 
 
 def test_charge_passes_while_discharge_is_blocked():
-    controller = _cycle(block=True, status={"action": "charging"}, pd_out=250.0)
+    controller = _cycle(block=True, status={"action": "charging"}, pd_out=250.0, grid=-700)
 
     assert controller.previous_power == pytest.approx(250.0)
 
