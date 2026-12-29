@@ -9,6 +9,10 @@ Ausgewählte Teile aus Omnibattery 2.1.0, kein vollständiger Merge.
 - **Sensoren für das Energie-Dashboard: woher die Batterie lädt und wohin sie entlädt.** Netz → Batterie, Solar → Batterie, Batterie → Haus und Batterie → Netz, je als Zähler (kWh) und Leistung (W). Passend zur Akku-Option „Getrennt nach Netz, Solar und Haus“ ab Home Assistant 2026.12. Statt der alten Lade- und Entladesensoren verwenden, nicht zusätzlich. Die Zähler beginnen bei 0. Gerechnet wird immer mit dem echten Netzbezug, auch wenn die EEG-Netzvorgabe der Regelsensor ist.
 - **Ladung aus der Energiegemeinschaft zählt als Solar.** Mit eingerichteter EEG-Netzvorgabe enthält Solar → Batterie auch den EEG-Anteil, Netz → Batterie nur den Strom vom Lieferanten. Den Anteil allein zeigt EEG → Batterie. Der EEG-Bezug deckt zuerst das Haus, nur der Rest zählt für die Batterie. Damit das Dashboard aufgeht, muss der EEG-Bezug dort ebenfalls als Solarquelle eingetragen sein, siehe `docs/fork/13-energie-dashboard.md`.
 
+### Changed
+
+- **Kürzerer Systemstatus im Panel.** Oben steht groß, was die Batterie gerade macht. Darunter erscheinen nur Funktionen, die gerade aktiv sind, und Warnungen, dazu der Grund, wenn eine Batterie steht (voll, am Minimum, Hysterese). Alle übrigen Zeilen sind unter „Alle Funktionen“ eingeklappt. Das 15-min-Fenster bleibt immer sichtbar, sofern es eingeschaltet ist.
+
 ### Fixed
 
 - **Kein Pendeln zwischen 200 W und voller Leistung kurz vor 100 %.** Die Ladereduktion per Zellspannung bleibt jetzt aktiv, bis die Batterie wirklich entlädt (Zelle unter 3,34 V statt 3,44 V). Die letzten Prozent können dadurch länger dauern.

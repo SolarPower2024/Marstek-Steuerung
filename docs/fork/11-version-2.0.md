@@ -37,7 +37,7 @@ Die Bedingung wird in jedem Zyklus neu geprüft. Fällt die Last unter das Limit
 
 ### Anzeige im Panel (ab 2.0.2)
 
-Bei eingeschaltetem Schalter und eingeschaltetem Peak Shaving zeigt die Karte „Systemstatus“ unter dem Integrationsstatus eine Zeile „15-min-Fenster“:
+Bei eingeschaltetem Schalter und eingeschaltetem Peak Shaving zeigt die Karte „Systemstatus“ unter dem Integrationsstatus eine Zeile „15-min-Fenster“ (ab 2.1.0 auch dann, wenn „Alle Funktionen“ eingeklappt ist):
 
 | Element | Bedeutung |
 | --- | --- |

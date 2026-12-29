@@ -57,11 +57,11 @@ const I18N = {
     charge: "Charge", discharge: "Discharge", availOf: "of {value} available",
     charged: "Charged", discharged: "Discharged",
     now: "now", noData: "No data",
-    diagTitle: "Integration status",
-    diagIntegration: "Integration", diagPhaseProtection: "Phase protection", diagPdState: "PD state", diagAlarm: "Alarm",
+    diagPhaseProtection: "Phase protection", diagPdState: "PD state", diagAlarm: "Alarm",
     diagActiveBatteries: "Active batteries", diagNonResponsive: "No response",
     diagDischargeWindow: "Discharge window",
     diagPeak: "Peak shaving reserve", diagWeeklyCharge: "Weekly charge",
+    nowFull: "full", nowMin: "at minimum SOC", nowHysteresis: "Hysteresis", diagAll: "All features", diagQuiet: "No warnings",
     winTitle: "15-min window", winFree: "{v} kWh left", winCollecting: "Collecting data", winUsed: "Used", winAvg: "Avg so far", winLimit: "Limit (15 min avg)", winAllowed: "Rest avg possible", winLeft: "{t} left", winDirect: "Limit applies directly", winTime: "{p} % of time",
     nResponsive: "{n} no response", none: "None",
     noBatteriesTitle: "No batteries",
@@ -131,11 +131,11 @@ const I18N = {
     charge: "Carga", discharge: "Descarga", availOf: "de {value} disponibles",
     charged: "Cargada", discharged: "Descargada",
     now: "ahora", noData: "Sin datos",
-    diagTitle: "Estado de la integración",
-    diagIntegration: "Integración", diagPhaseProtection: "Protección trifásica", diagPdState: "Estado PD", diagAlarm: "Alarma",
+    diagPhaseProtection: "Protección trifásica", diagPdState: "Estado PD", diagAlarm: "Alarma",
     diagActiveBatteries: "Baterías activas", diagNonResponsive: "Sin respuesta",
     diagDischargeWindow: "Ventana de descarga",
     diagPeak: "Reserva para reducción de picos", diagWeeklyCharge: "Carga semanal",
+    nowFull: "llena", nowMin: "en su mínimo", nowHysteresis: "Histéresis", diagAll: "Todas las funciones", diagQuiet: "Sin avisos",
     winTitle: "Ventana de 15 min", winFree: "quedan {v} kWh", winCollecting: "Recopilando datos", winUsed: "Consumido", winAvg: "Media hasta ahora", winLimit: "Límite (media 15 min)", winAllowed: "Media posible resto", winLeft: "quedan {t}", winDirect: "El límite se aplica directamente", winTime: "{p} % del tiempo",
     nResponsive: "{n} sin respuesta", none: "Ninguna",
     noBatteriesTitle: "Sin baterías",
@@ -206,11 +206,11 @@ const I18N = {
     charge: "Càrrega", discharge: "Descàrrega", availOf: "de {value} disponibles",
     charged: "Carregada", discharged: "Descarregada",
     now: "ara", noData: "Sense dades",
-    diagTitle: "Estat de la integració",
-    diagIntegration: "Integració", diagPhaseProtection: "Protecció trifàsica", diagPdState: "Estat PD", diagAlarm: "Alarma",
+    diagPhaseProtection: "Protecció trifàsica", diagPdState: "Estat PD", diagAlarm: "Alarma",
     diagActiveBatteries: "Bateries actives", diagNonResponsive: "Sense resposta",
     diagDischargeWindow: "Finestra de descàrrega",
     diagPeak: "Reserva per a reducció de pics", diagWeeklyCharge: "Càrrega setmanal",
+    nowFull: "plena", nowMin: "al mínim", nowHysteresis: "Histèresi", diagAll: "Totes les funcions", diagQuiet: "Sense avisos",
     winTitle: "Finestra de 15 min", winFree: "queden {v} kWh", winCollecting: "Recollint dades", winUsed: "Consumit", winAvg: "Mitjana fins ara", winLimit: "Límit (mitjana 15 min)", winAllowed: "Mitjana possible resta", winLeft: "queden {t}", winDirect: "El límit s'aplica directament", winTime: "{p} % del temps",
     nResponsive: "{n} sense resposta", none: "Cap",
     noBatteriesTitle: "Sense bateries",
@@ -276,11 +276,11 @@ const I18N = {
     charge: "Laden", discharge: "Entladen", availOf: "von {value} verfügbar",
     charged: "Geladen", discharged: "Entladen",
     now: "jetzt", noData: "Keine Daten",
-    diagTitle: "Integrationsstatus",
-    diagIntegration: "Integration", diagPhaseProtection: "Phasenschutz", diagPdState: "PD-Status", diagAlarm: "Alarm",
+    diagPhaseProtection: "Phasenschutz", diagPdState: "PD-Status", diagAlarm: "Alarm",
     diagActiveBatteries: "Aktive Batterien", diagNonResponsive: "Keine Antwort",
     diagDischargeWindow: "Entladefenster",
     diagPeak: "Reserve für Spitzenlastkappung", diagWeeklyCharge: "Wöchentliche Ladung",
+    nowFull: "voll", nowMin: "am Minimum", nowHysteresis: "Hysterese", diagAll: "Alle Funktionen", diagQuiet: "Keine Warnungen",
     winTitle: "15-min-Fenster", winFree: "noch {v} kWh frei", winCollecting: "Sammelt Daten", winUsed: "Verbraucht", winAvg: "Ø bisher", winLimit: "Limit (Ø 15 min)", winAllowed: "Rest-Ø möglich", winLeft: "noch {t}", winDirect: "Limit gilt direkt", winTime: "{p} % der Zeit",
     nResponsive: "{n} ohne Antwort", none: "Keine",
     noBatteriesTitle: "Keine Batterien",
@@ -346,11 +346,11 @@ const I18N = {
     charge: "Charge", discharge: "Décharge", availOf: "sur {value} disponibles",
     charged: "Chargée", discharged: "Déchargée",
     now: "maintenant", noData: "Aucune donnée",
-    diagTitle: "État de l'intégration",
-    diagIntegration: "Intégration", diagPhaseProtection: "Protection de phase", diagPdState: "État PD", diagAlarm: "Alarme",
+    diagPhaseProtection: "Protection de phase", diagPdState: "État PD", diagAlarm: "Alarme",
     diagActiveBatteries: "Batteries actives", diagNonResponsive: "Sans réponse",
     diagDischargeWindow: "Fenêtre de décharge",
     diagPeak: "Réserve pour écrêtement de pointe", diagWeeklyCharge: "Charge hebdomadaire",
+    nowFull: "pleine", nowMin: "au minimum", nowHysteresis: "Hystérésis", diagAll: "Toutes les fonctions", diagQuiet: "Aucune alerte",
     winTitle: "Fenêtre de 15 min", winFree: "{v} kWh restants", winCollecting: "Collecte de données", winUsed: "Consommé", winAvg: "Moy. jusqu'ici", winLimit: "Limite (moy. 15 min)", winAllowed: "Moy. possible reste", winLeft: "encore {t}", winDirect: "La limite s'applique directement", winTime: "{p} % du temps",
     nResponsive: "{n} sans réponse", none: "Aucune",
     noBatteriesTitle: "Aucune batterie",
@@ -416,11 +416,11 @@ const I18N = {
     charge: "Laden", discharge: "Ontladen", availOf: "van {value} beschikbaar",
     charged: "Geladen", discharged: "Ontladen",
     now: "nu", noData: "Geen gegevens",
-    diagTitle: "Integratiestatus",
-    diagIntegration: "Integratie", diagPhaseProtection: "Fasebeveiliging", diagPdState: "PD-status", diagAlarm: "Alarm",
+    diagPhaseProtection: "Fasebeveiliging", diagPdState: "PD-status", diagAlarm: "Alarm",
     diagActiveBatteries: "Actieve batterijen", diagNonResponsive: "Geen reactie",
     diagDischargeWindow: "Ontlaadvenster",
     diagPeak: "Reserve voor piekbegrenzing", diagWeeklyCharge: "Wekelijkse lading",
+    nowFull: "vol", nowMin: "op minimum", nowHysteresis: "Hysterese", diagAll: "Alle functies", diagQuiet: "Geen waarschuwingen",
     winTitle: "15-min-venster", winFree: "nog {v} kWh vrij", winCollecting: "Gegevens verzamelen", winUsed: "Verbruikt", winAvg: "Gem. tot nu", winLimit: "Limiet (gem. 15 min)", winAllowed: "Rest-gem. mogelijk", winLeft: "nog {t}", winDirect: "Limiet geldt direct", winTime: "{p} % van de tijd",
     nResponsive: "{n} geen reactie", none: "Geen",
     noBatteriesTitle: "Geen batterijen",
@@ -538,19 +538,21 @@ const BAT_CARD_LAYOUT_KEYS = [
   K.cycles, K.cyclesCalc, K.rte, K.chargeHysteresisActive,
 ];
 
-// Diagnostic rows shown in the SOC card's second section (2-column grid).
-// One per diagnostic-category entity on the system device.
-// Values are localized at render time via hass.formatEntityState.
+// Diagnostic rows of the SOC card. The integration status is the card's
+// headline and has no row. Values are localized via hass.formatEntityState.
+// `fold` keeps a row out of the short list on top: "good" while it is green (a
+// healthy or finished state is no news), "always" for the PD verdict, which
+// changes for a minute many times a day, and for what the headline and the
+// battery lines already say.
 const DIAG_ROWS = [
-  { key: K.integration, lk: "diagIntegration" },
-  { key: K.phaseProtection, lk: "diagPhaseProtection" },
-  { key: K.sysAlarm, lk: "diagAlarm" },
-  { key: K.activeBatteries, lk: "diagActiveBatteries" },
-  { key: K.nonResponsive, lk: "diagNonResponsive" },
+  { key: K.phaseProtection, lk: "diagPhaseProtection", fold: "good" },
+  { key: K.sysAlarm, lk: "diagAlarm", fold: "good" },
+  { key: K.activeBatteries, lk: "diagActiveBatteries", fold: "always" },
+  { key: K.nonResponsive, lk: "diagNonResponsive", fold: "always" },
   { key: K.dischargeWindow, lk: "diagDischargeWindow" },
-  { key: K.weeklyFullCharge, lk: "diagWeeklyCharge" },
+  { key: K.weeklyFullCharge, lk: "diagWeeklyCharge", fold: "good" },
   { key: K.capacityActive, lk: "diagPeak" },
-  { key: K.pdQuality, lk: "diagPdState" },
+  { key: K.pdQuality, lk: "diagPdState", fold: "always" },
 ];
 
 // Cell-imbalance color thresholds (raw delta, mV). Mirror const.py
@@ -1610,7 +1612,7 @@ class MarstekVenusPanel extends HTMLElement {
 
     // ----- diagnostics -----
     // raw state object per diagnostic row, localized later via formatEntityState
-    const diagStates = {};
+    const diagStates = { [K.integration]: this._stateFor(byKey, K.integration) };
     for (const row of DIAG_ROWS) diagStates[row.key] = this._stateFor(byKey, row.key);
     const alarmObj = diagStates[K.sysAlarm];
 
@@ -2721,30 +2723,49 @@ class MarstekVenusPanel extends HTMLElement {
       : `<span>00:00</span><span>${this._t("now")}</span>`;
   }
 
-  // ----- Diagnostics body (section 2 of the SOC card, two columns) -----
+  // ----- Diagnostics body (section 2 of the SOC card) -----
   _buildDiagBody() {
     const wrap = document.createElement("div");
     wrap.className = "soc-diag";
-    const title = document.createElement("div");
-    title.className = "soc-diag-title";
-    title.innerHTML = `<ha-icon icon="mdi:shield-check-outline"></ha-icon><span>${this._t("diagTitle")}</span>`;
-    wrap.appendChild(title);
+    // What the system is doing, plus one line per battery when it adds something.
+    const now = document.createElement("div");
+    now.className = "soc-now";
+    now.innerHTML =
+      `<div class="now-head"><i class="now-dot"></i><span>—</span></div>` +
+      `<div class="now-bats diag-grid" hidden></div>`;
+    const [head, bats] = now.children;
+    this._linkMoreInfo(head, this._sysEntityId(K.integration));
+    this._r.now = { dot: head.firstChild, text: head.lastChild, bats, chips: [] };
 
-    const grid = document.createElement("div");
-    grid.className = "diag-grid";
-    this._r.diag = {};
-    DIAG_ROWS.forEach((row) => {
-      const cell = document.createElement("div");
-      cell.className = "diag-cell";
-      cell.innerHTML =
-        `<span class="muted diag-cell-label">${this._t(row.lk)}</span>` +
-        `<span class="chip diag-${row.key}">—</span>`;
-      grid.appendChild(cell);
-      this._r.diag[row.key] = cell.querySelector(".chip");
-      // click a diagnostic -> more-info (history graph)
-      this._linkMoreInfo(cell, this._sysEntityId(row.key));
+    // Every status row in the fold; over it, only the ones with something to say.
+    const grid = (cls) => {
+      const box = document.createElement("div");
+      box.className = `diag-grid ${cls}`;
+      const chips = {};
+      for (const row of DIAG_ROWS) {
+        const cell = this._diagCell(this._t(row.lk));
+        chips[row.key] = cell.lastChild;
+        // click a diagnostic -> more-info (history graph)
+        this._linkMoreInfo(cell, this._sysEntityId(row.key));
+        box.appendChild(cell);
+      }
+      return { box, chips };
+    };
+    const top = grid("diag-top");
+    const all = grid("");
+    const fold = document.createElement("details");
+    fold.className = "diag-all";
+    fold.innerHTML =
+      `<summary><span>${this._t("diagAll")}</span><span class="chip chip-good">${this._t("diagQuiet")}</span></summary>`;
+    try { fold.open = localStorage.getItem("omnibattery:status-open") === "1"; } catch { /* private mode */ }
+    fold.addEventListener("toggle", () => {
+      try { localStorage.setItem("omnibattery:status-open", fold.open ? "1" : "0"); } catch { /* private mode */ }
     });
-    // FORK: 15-minute window row (full width, hidden unless the window is on)
+    fold.appendChild(all.box);
+    Object.assign(this._r, { diag: all.chips, diagTop: top.chips, diagQuiet: fold.querySelector(".chip") });
+
+    // FORK: 15-minute window row (outside the fold, so it is always in
+    // view; hidden only while the window is off)
     const win = document.createElement("div");
     win.className = "win-row";
     win.hidden = true;
@@ -2761,7 +2782,6 @@ class MarstekVenusPanel extends HTMLElement {
         <div class="win-st"><div class="win-k">${this._t("winLimit")}</div><div class="win-v win-v-limit">—</div></div>
         <div class="win-st win-st-cap"><div class="win-k">${this._t("winAllowed")}</div><div class="win-v win-v-cap">—</div></div>
       </div>`;
-    grid.appendChild(win);
     this._linkMoreInfo(win, this._sysEntityId(K.integration));
     this._r.win = {
       row: win,
@@ -2776,8 +2796,82 @@ class MarstekVenusPanel extends HTMLElement {
       vCap: win.querySelector(".win-v-cap"),
       stCap: win.querySelector(".win-st-cap"),
     };
-    wrap.appendChild(grid);
+    wrap.append(now, top.box, win, fold);
     return wrap;
+  }
+
+  _diagCell(label) {
+    const cell = document.createElement("div");
+    cell.className = "diag-cell";
+    cell.innerHTML = `<span class="muted diag-cell-label"></span><span class="chip">—</span>`;
+    cell.firstChild.textContent = label;
+    return cell;
+  }
+
+  /** Whether a status row shows over the fold (see DIAG_ROWS). */
+  _diagOnTop(row, tone) {
+    if (row.fold === "always") return false;
+    return tone === "warn" || tone === "bad" || (tone === "good" && row.fold !== "good");
+  }
+
+  /** What one battery is doing or, when it is known, why it does nothing.
+   *  `flow` is the power of all of them (kW, + charging). */
+  _nowBattery(b, flow) {
+    const attrs = (key) => (this._stateFor(this._index().byKey, key) || {}).attributes || {};
+    const status = attrs(K.integration);
+    const dev = this._hass.devices && this._hass.devices[b.dev];
+    const id = (dev && dev.name) || b.name; // the backend's name, not the user's
+    const nr = attrs(K.nonResponsive)[id] || {};
+    if (nr.excluded || nr.unreachable) return { text: this._t("diagNonResponsive"), tone: "warn" };
+    const power = Math.abs(b.powerW || 0) > 30
+      ? `${this._t(b.powerW > 0 ? "charging" : "discharging")} · ${this._fmtPowerStr(Math.abs(b.powerW))}` : "";
+    if ((status.manual_batteries || []).includes(id)) return { text: power || this._t("secManual"), tone: "warn" };
+    if (power) return { text: power, tone: "good" };
+    // Only a block of what the system does now is a reason: most of the time an
+    // idle battery is just not needed.
+    const blocked = (dir, source) => !!((status[`battery_${dir}_blockers`] || {})[id] || {})[source];
+    const why = flow > -0.03 && blocked("charge", "max_soc") ? "nowFull"
+      : flow > -0.03 && blocked("charge", "charge_hysteresis") ? "nowHysteresis"
+        : flow < 0.03 && blocked("discharge", "min_soc") ? "nowMin" : null;
+    return { text: this._t("idle") + (why ? ` · ${this._t(why)}` : ""), tone: "neutral" };
+  }
+
+  /** Refresh the headline and the battery lines. True on a warning. */
+  _patchNow(m) {
+    const n = this._r.now;
+    const { text, tone } = this._diagDisplay(K.integration, m.diagStates[K.integration], m);
+    n.text.textContent = text;
+    n.dot.style.background = tone === "warn" ? "oklch(0.82 0.14 75)"
+      : Math.abs(m.battery || 0) <= 0.03 ? "var(--ink-dim)" : m.battery > 0 ? "var(--battery)" : "var(--grid)";
+
+    const list = this._batteryModel();
+    const key = JSON.stringify(list.map((b) => [b.dev, b.name]));
+    if (n.key !== key) {
+      n.key = key;
+      n.chips = list.map((b) => {
+        const cell = this._diagCell("");
+        const name = document.createElement("b");
+        name.textContent = b.name;
+        cell.firstChild.append(name, document.createElement("span"));
+        this._linkMoreInfo(cell, b.entIds && b.entIds[K.batterySoc]);
+        return cell;
+      });
+      n.bats.replaceChildren(...n.chips);
+    }
+    let warned = tone === "warn";
+    n.bats.hidden = !list.length;
+    list.forEach((b, i) => {
+      const says = this._nowBattery(b, m.battery || 0);
+      const cell = n.chips[i];
+      cell.firstChild.lastChild.textContent = b.soc == null ? "" : `${Math.round(b.soc)}%`;
+      this._setChip(cell.lastChild, says.text, says.tone);
+      cell.title = `${b.name}: ${says.text}`;
+      if (says.tone === "warn") warned = true;
+      // A single battery adds nothing to the headline and the ring unless it is
+      // stopped for a reason or needs attention.
+      if (list.length === 1) n.bats.hidden = says.tone === "good" || says.text === this._t("idle");
+    });
+    return warned;
   }
 
   /** FORK: fill the 15-minute window row from the integration status attributes
@@ -2894,7 +2988,7 @@ class MarstekVenusPanel extends HTMLElement {
       }
       case K.integration: {
         let tone = "good";
-        if (raw.includes("blocked") || raw.includes("pause") || raw.includes("backup")) tone = "warn";
+        if (raw === "manual" || raw.includes("blocked") || raw.includes("pause") || raw.includes("backup")) tone = "warn";
         else if (raw === "initializing") tone = "neutral";
         return { text: disp, tone };
       }
@@ -3107,15 +3201,20 @@ class MarstekVenusPanel extends HTMLElement {
     r.dDisV.innerHTML = `${this._nf(m.dailyDischarge, 2)}${u}`;
     r.dDisBar.style.width = ((m.dailyDischarge || 0) / max) * 100 + "%";
 
-    // ----- diagnostics (section 2, two columns) -----
+    // ----- diagnostics (section 2) -----
     const ds = m.diagStates || {};
+    let warned = this._patchNow(m);
     for (const row of DIAG_ROWS) {
-      const el = r.diag[row.key];
-      if (!el) continue;
       const { text, tone } = this._diagDisplay(row.key, ds[row.key], m);
-      this._setChip(el, text, tone);
-      el.title = `${this._t(row.lk)}: ${text}`; // full value on hover (chips ellipsize)
+      const onTop = this._diagOnTop(row, tone);
+      for (const el of [r.diag[row.key], r.diagTop[row.key]]) {
+        this._setChip(el, text, tone);
+        el.title = `${this._t(row.lk)}: ${text}`; // full value on hover (chips ellipsize)
+      }
+      r.diagTop[row.key].parentElement.style.display = onTop ? "" : "none";
+      if ((onTop || row.key === K.nonResponsive) && (tone === "warn" || tone === "bad")) warned = true;
     }
+    r.diagQuiet.style.display = warned ? "none" : "";
     this._patchWindowRow(ds[K.integration]); // FORK: 15-minute window row
 
   }
@@ -5338,19 +5437,28 @@ class MarstekVenusPanel extends HTMLElement {
       .soc-inner { display: flex; gap: 30px; align-items: stretch; }
       .soc-left { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; flex: 0 0 auto; }
       .soc-diag { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; border-left: 1px solid var(--line); padding-left: 30px; }
-      .soc-diag-title { display: flex; align-items: center; gap: 9px; margin-bottom: 8px; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-mid); --mdc-icon-size: 17px; }
-      .soc-diag-title ha-icon { color: var(--ink-dim); }
       .diag-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 30px; }
       .diag-cell { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
       .diag-cell-label { color: var(--ink-mid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .diag-cell .chip { flex-shrink: 0; max-width: 58%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .soc-now { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+      .now-head { display: flex; align-items: center; gap: 11px; font-size: 21px; font-weight: 600; line-height: 1.25; }
+      .now-dot { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; }
+      .now-bats .diag-cell-label { display: flex; gap: 8px; }
+      .now-bats b { overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--ink); }
+      .now-bats[hidden] { display: none; }
+      .diag-all > summary { display: flex; align-items: center; gap: 10px; padding: 9px 0; cursor: pointer; font-size: 13px; color: var(--ink-mid); list-style: none; }
+      .diag-all > summary::-webkit-details-marker { display: none; }
+      .diag-all > summary::before { content: ""; width: 6px; height: 6px; margin: 0 3px; border: solid; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+      .diag-all[open] > summary::before { transform: rotate(45deg); }
+      .diag-all > summary > .chip { margin-left: auto; }
       @media (max-width: 860px) {
         .soc-inner { flex-direction: column; align-items: center; gap: 20px; }
         .soc-diag { align-self: stretch; border-left: none; padding-left: 0; border-top: 1px solid var(--line); padding-top: 18px; }
       }
       @media (max-width: 560px) { .diag-grid { grid-template-columns: 1fr; } }
       /* FORK: 15-minute window row */
-      .win-row { grid-column: 1 / -1; padding: 11px 0 12px; border-bottom: 1px solid var(--line); font-size: 13px; container: win-row / inline-size; }
+      .win-row { padding: 11px 0 12px; border-bottom: 1px solid var(--line); font-size: 13px; container: win-row / inline-size; }
       .win-row[hidden] { display: none; }
       .win-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
       .win-lbl { color: var(--ink-mid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
