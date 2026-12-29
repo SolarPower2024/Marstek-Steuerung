@@ -14,11 +14,13 @@ def _body(src: str, start: str, end: str) -> str:
     return body[: body.index(end)]
 
 
-def test_row_is_built_inside_the_diag_grid_and_patched_from_integration_status():
+def test_row_is_built_outside_the_fold_and_patched_from_integration_status():
     src = _src()
     build = _body(src, "_buildDiagBody() {", "_patchWindowRow(so) {")
     assert 'win.className = "win-row"' in build
-    assert "grid.appendChild(win)" in build
+    # Always in view: a sibling above the fold, never inside it.
+    assert "wrap.append(now, top.box, win, fold)" in build
+    assert "fold.appendChild(win)" not in build
     assert "win.hidden = true" in build
     assert "this._patchWindowRow(ds[K.integration])" in src
 

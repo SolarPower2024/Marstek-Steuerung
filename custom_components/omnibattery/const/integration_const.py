@@ -231,8 +231,11 @@ BALANCE_NOTIFY_COOLDOWN_DAYS = 7    # min days between cell-imbalance notificati
 NORMAL_BALANCE_TAPER_CELL_VOLTAGE = 3.48
 # Hysteresis: taper latch releases only after cell drops this far below entry.
 # Prevents oscillation: at low taper power the cell can relax below 3.48 V but not
-# to 3.44 V, so the latch stays active until the battery is meaningfully discharged.
-NORMAL_BALANCE_TAPER_EXIT_CELL_VOLTAGE = 3.44
+# to 3.34 V, so the latch stays active until the battery really discharges. Above
+# 80 % SOC a cell reads 3.345 V or more while charging slowly or just stopped and
+# 3.32 V or less while discharging over 200 W. At 3.44 V the slow charge itself
+# released the latch and full power came back every few minutes (upstream #1100).
+NORMAL_BALANCE_TAPER_EXIT_CELL_VOLTAGE = 3.34
 NORMAL_BALANCE_PAUSE_CELL_VOLTAGE = 3.60
 NORMAL_BALANCE_CHARGE_POWER_W = 200
 NORMAL_BALANCE_MEASURE_WAIT_SECONDS = 60
@@ -245,7 +248,7 @@ NORMAL_BALANCE_BMS_CUTOFF_VERSIONS = ("vA", "vD")
 # cell at the top voltage and keep some v3 BMSs from leaving standby to
 # discharge). Venus A/D coupled packs use the BMS-owned path above instead. The
 # The normal SOC hysteresis releases after its configured percentage, while the
-# voltage taper latch itself releases below the 3.44 V exit threshold.
+# voltage taper latch itself releases below the 3.34 V exit threshold.
 # SOC recalibration on a stuck top voltage.
 # A pack that hits the top cell voltage (pause point) while the BMS reports a SOC
 # below full may have a drifted coulomb counter. Some BMS firmware only corrects

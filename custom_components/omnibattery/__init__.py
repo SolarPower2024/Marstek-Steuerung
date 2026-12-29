@@ -165,6 +165,7 @@ from .control.weekly_full_charge import WeeklyFullChargeManager
 from .control.full_charge_due import FullChargeDueManager
 # FORK: EEG grid target (docs/fork/10-eeg-netzvorgabe.md)
 from .control.eeg_grid_target_source import EegGridTargetSource, egt_configured
+from .tracking.battery_flows import BatteryFlowTracker  # FORK: energy dashboard
 from .control.max_soc_charge import MaxSocChargeManager
 from .control.temperature_limit import TemperatureChargeLimitManager
 from .control.phase_power_limit import PhasePowerLimiter
@@ -5626,6 +5627,10 @@ class ChargeDischargeController:
             # command gives the interval back like a timer tick does.
             physical_trigger = now is None and getattr(self, "_physical_trigger_pending", False)
             self._physical_trigger_pending = False
+            # FORK: energy dashboard (docs/fork/13-energie-dashboard.md)
+            flows = getattr(self, "_battery_flows", None)
+            if flows is not None:
+                flows.sample()
             await self._run_control_cycle(now)
             # A safety-timer tick that found no new meter sample and kept the
             # last command gives PD Min Cycle Interval back, so it doesn't hold
@@ -7413,6 +7418,16 @@ class ChargeDischargeController:
             new_power = self._compute_pd_new_power(
                 error, sensor_elapsed_s, stale_safety_recalc
             )
+            # The meter says which way the order may move, and the derivative
+            # does not push it the other way: with one direction blocked the
+            # base sits at 0, and a load switching off ordered a grid charge
+            # mid-import, a surplus dropping a discharge into the export
+            # (upstream #633). Not for the deadbeat orders above: they follow
+            # the measured power.
+            if error > 0:
+                new_power = min(new_power, max(self.previous_power, 0.0))
+            elif error < 0:
+                new_power = max(new_power, min(self.previous_power, 0.0))
         # MIXED-FLEET GUARDS: floor the command at the demand another regulator
         # may already be hiding, refuse a discharge into a surplus, and cap a
         # discharge at what the house actually left uncovered. All three measure
@@ -7787,9 +7802,14 @@ class ChargeDischargeController:
                 _LOGGER.debug("ChargeDischargeController: PD state updated - previous_error=%.1fW, error_sign=%d, output_sign=%d",
                              self.previous_error, self.last_error_sign, self.last_output_sign)
         else:
-            # Controller is paused by restrictions - DO NOT update error tracking
+            # Controller is paused by restrictions - DO NOT update oscillation tracking
             # This prevents false oscillation detection from natural load fluctuations
             self._set_pd_blocked(True)
+            # The order is 0 here, so the derivative restarts with it: a frozen
+            # previous_error kept feeding D the same old step, and the first
+            # real export released it as a charge several times its size (#633).
+            self.previous_error = error
+            self.derivative_filtered = 0.0
             if DEBUG_CONTROL_LOOP_DETAIL:
                 _LOGGER.debug("ChargeDischargeController: PD state FROZEN (restricted) - error tracking paused to prevent false oscillation warnings")
         
@@ -8765,6 +8785,10 @@ async def _async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, opened: li
         controller._eeg_grid_target.async_start()
         entry.async_on_unload(controller._eeg_grid_target.async_stop)
 
+    # FORK: energy dashboard (docs/fork/13-energie-dashboard.md)
+    controller._battery_flows = BatteryFlowTracker(hass, controller)
+    await controller._battery_flows.async_load()
+
     # Set up the control safety timer and store unsub callbacks for manual cancellation during unload.
     # Each unsub is registered twice: stored in hass.data so async_unload_entry can cancel
     # the timers early (before platform teardown), and via entry.async_on_unload so HA cleans
@@ -9056,16 +9080,37 @@ async def _async_restore_charge_cutoff(coordinator) -> None:
         )
 
 
+# Longest an unanswering battery may hold an unload: one connection attempt plus
+# the stop, with room for one retry inside the driver.
+_UNREACHABLE_STOP_TIMEOUT_S = 10.0
+
+
+async def _async_stop_unreachable(coordinator) -> bool:
+    """Try once to idle a battery whose last poll failed; False if it did not confirm."""
+    async def _stop() -> bool:
+        driver = coordinator.driver
+        if not driver.connected and not await driver.connect():
+            return False
+        return await coordinator.standby()
+
+    try:
+        return bool(await asyncio.wait_for(_stop(), _UNREACHABLE_STOP_TIMEOUT_S))
+    except TimeoutError:
+        return False
+
+
 async def _async_release_batteries(coordinators: list) -> None:
     """Set the batteries to 0 W and hand control back to them."""
     _LOGGER.info("Shutting down integration - stopping all battery operations")
     for coordinator in coordinators:
         try:
-            # Skip shutdown writes if device was unreachable to avoid blocking
-            # on TCP connection timeout (~10s per register write attempt)
-            if not coordinator._is_connected:
+            # One failed poll is enough to look unreachable, and the battery
+            # may still be running the last power order: it gets a short,
+            # bounded stop below. One that was never read took no order.
+            unreachable = not coordinator._is_connected
+            if unreachable and not coordinator.data:
                 _LOGGER.info(
-                    "Skipping shutdown writes for %s - device was not connected",
+                    "Skipping shutdown writes for %s - device never answered",
                     coordinator.name,
                 )
                 continue
@@ -9084,7 +9129,16 @@ async def _async_release_batteries(coordinators: list) -> None:
             # paces its own writes — the client's inter-message pacing is
             # suppressed during shutdown.
             _LOGGER.info("Setting %s to standby mode", coordinator.name)
-            await coordinator.standby()
+            if not unreachable:
+                await coordinator.standby()
+            elif not await _async_stop_unreachable(coordinator):
+                _LOGGER.warning(
+                    "%s did not confirm the final stop: it may keep running its "
+                    "last power order. Check it, and stop it from its own app "
+                    "if needed",
+                    coordinator.name,
+                )
+                continue
             await _async_restore_charge_cutoff(coordinator)
 
             # Disable RS485 Control Mode (return control to battery's internal logic)
@@ -9096,6 +9150,17 @@ async def _async_release_batteries(coordinators: list) -> None:
             _LOGGER.info("%s: Shutdown complete - all control registers reset", coordinator.name)
         except Exception as e:
             _LOGGER.error("Error shutting down battery %s: %s", coordinator.name, e)
+
+
+async def _async_save_battery_flows(data: dict) -> None:
+    """FORK: keep the battery flow totals across a restart or reload."""
+    flows = getattr(data.get("controller"), "_battery_flows", None)
+    if flows is None:
+        return
+    try:
+        await flows.async_save()
+    except Exception:  # noqa: BLE001 - must not stop the teardown
+        _LOGGER.exception("Could not save the battery flow totals")
 
 
 async def _async_stop_on_shutdown(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -9124,6 +9189,7 @@ async def _async_stop_on_shutdown(hass: HomeAssistant, entry: ConfigEntry) -> No
             "Home Assistant is stopping: not every battery confirmed the stop "
             "within %.0f s", SHUTDOWN_RELEASE_TIMEOUT_S,
         )
+    await _async_save_battery_flows(data)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -9141,6 +9207,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         coordinators = data.get("coordinators", [])
 
         await _async_release_batteries(coordinators)
+        await _async_save_battery_flows(data)
 
         # Disconnect from all coordinators. One driver failing to close must
         # not skip the others, nor the persistence below.

@@ -149,6 +149,12 @@ class GridView:
             value = -value
         return value
 
+    def peek(self, states, now) -> float | None:
+        """Real grid power in W like ``read_physical``, without touching any state."""
+        if not self._physical_entity or self._frozen:
+            return None
+        return self._sample(states, now)
+
     def latch_frozen(self, now) -> bool:
         """Mark the value unusable if unchanged for > PHYSICAL_FROZEN_S.
 

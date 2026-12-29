@@ -218,13 +218,13 @@ def test_apply_charge_taper_unlatches_when_dropping_out_of_zone():
     ctrl = _controller([c])
     m = _mgr(ctrl)
     m.apply_charge_taper(c, 800)  # latch
-    c.data["max_cell_voltage"] = 3.40  # below exit threshold (3.44 V)
+    c.data["max_cell_voltage"] = 3.32  # discharging: below exit threshold (3.34 V)
     assert m.apply_charge_taper(c, 800) == 800
     assert c not in ctrl._normal_balance_voltage_tapered
 
 
 def test_apply_charge_taper_stays_latched_in_hysteresis_band():
-    # Cell relaxes to 3.46 V (below 3.48 entry but above 3.44 exit) — taper must hold.
+    # Cell relaxes to 3.46 V (below 3.48 entry but above 3.34 exit) — taper must hold.
     c = _Coord(data={"max_cell_voltage": 3.50})
     ctrl = _controller([c])
     m = _mgr(ctrl)
@@ -232,6 +232,20 @@ def test_apply_charge_taper_stays_latched_in_hysteresis_band():
     c.data["max_cell_voltage"] = 3.46  # in hysteresis band
     assert m.apply_charge_taper(c, 800) == NORMAL_BALANCE_CHARGE_POWER_W
     assert ctrl._normal_balance_voltage_tapered.get(c) is True
+
+
+def test_taper_holds_until_the_battery_really_discharges():
+    # At 150-200 W the cell settles between 3.345 and 3.40 V (upstream #1100).
+    c = _Coord(data={"max_cell_voltage": 3.480})
+    ctrl = _controller([c])
+    m = _mgr(ctrl)
+    for vmax in (3.480, 3.428, 3.399, 3.385, 3.379, 3.345):
+        c.data["max_cell_voltage"] = vmax
+        m.refresh_blocks()
+        assert m.apply_charge_taper(c, 2500) == NORMAL_BALANCE_CHARGE_POWER_W, vmax
+    c.data["max_cell_voltage"] = 3.317  # discharging at 230 W
+    m.refresh_blocks()
+    assert m.apply_charge_taper(c, 2500) == 2500
 
 
 def test_venus_ad_keeps_the_200_w_taper_at_the_top_voltage():
